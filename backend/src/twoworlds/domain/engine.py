@@ -5,10 +5,10 @@ from pydantic import TypeAdapter, ValidationError
 from twoworlds.content.schema import Identifier, ScriptVersion
 
 from .errors import DomainError
-from .mechanics import common, lighthouse, lighthouse_signal, starline
+from .mechanics import common, lighthouse, lighthouse_signal, lighthouse_tide, starline
 from .models import CommandResult, DeviceState, DomainEvent, GameState, StateValue
 from .puzzle_configuration import update_puzzle_configuration
-from .puzzles import EvidenceContext, LighthousePuzzles, StarlinePuzzles
+from .puzzles import ClockState, EvidenceContext, LighthousePuzzles, StarlinePuzzles
 
 _CLUE_ID = TypeAdapter(Identifier)
 # Only these explicitly imported modules can execute rules. Content cannot name
@@ -41,7 +41,7 @@ def create_initial_state(script: ScriptVersion) -> GameState:
     puzzles = None
     if script.puzzle_rules == "p0_v1":
         puzzles = (
-            LighthousePuzzles()
+            LighthousePuzzles(l04=ClockState() if script.lighthouse_tide else None)
             if script.metadata.id == "lighthouse"
             else StarlinePuzzles()
         )
@@ -150,6 +150,8 @@ def _validate_state(state: GameState, script: ScriptVersion) -> None:
     mechanics.validate_invariants(state, script)
     if script.lighthouse_l03:
         lighthouse_signal.validate_invariants(state)
+    if script.lighthouse_tide:
+        lighthouse_tide.validate_invariants(state, script)
     if state.observations != mechanics.observations(state, script):
         raise DomainError("INVALID_STATE")
 
@@ -208,6 +210,15 @@ def apply_command(
     try:
         if script.lighthouse_l03 and action["kind"] in lighthouse_signal.COMMANDS:
             candidate, events = lighthouse_signal.apply(
+                state,
+                script,
+                actor_role,
+                action["kind"],
+                action["args"],
+                evidence_context,
+            )
+        elif script.lighthouse_tide and action["kind"] in lighthouse_tide.COMMANDS:
+            candidate, events = lighthouse_tide.apply(
                 state,
                 script,
                 actor_role,
@@ -297,6 +308,12 @@ def _apply_supported_command(
             raise DomainError("REPAIR_MODE_UNSAFE")
         raise DomainError("INVALID_ARGUMENTS")
     common.require_preconditions(state, definition)
+    if (
+        script.lighthouse_tide
+        and definition.kind == "repair_clock"
+        and not lighthouse_tide.clock_ready(state)
+    ):
+        raise DomainError("CLOCK_NOT_CALIBRATED")
     if script.metadata.id == "starline":
         starline.check_action(state, definition, action["args"])
     candidate, events = state, []

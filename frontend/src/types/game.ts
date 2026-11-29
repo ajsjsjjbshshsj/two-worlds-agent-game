@@ -34,6 +34,42 @@ const signalCommands = [
 ] as const
 export type SignalCommand = (typeof signalCommands)[number]
 export type Beat = 'short' | 'long'
+const tideRoles = {
+  stabilize_supply: 'b',
+  align_clock_index: 'a',
+  inspect_tide_record: 'a',
+  submit_tide_range: 'a',
+  scan_tide_sweep: 'b',
+  verify_tide_sweep: 'b',
+  confirm_route: 'b',
+} as const
+export type TideCommand = keyof typeof tideRoles
+const tidePhases = [
+  'wait_repair',
+  'wait_power',
+  'collecting',
+  'ready_for_rescan',
+  'verified',
+  'confirmed',
+] as const
+
+export interface LighthouseTide {
+  phase: (typeof tidePhases)[number]
+  commands: TideCommand[]
+  powered: boolean
+  calibrated: boolean
+  status: string
+  records?: { key: string; label: string }[]
+  reading_id: string | null
+  reading?: string
+  submitted?: string
+  range_id: string | null
+  scan_id: string | null
+  scan?: string
+  verification_id: string | null
+  stale: boolean
+}
+
 export interface LighthouseSignal {
   phase: (typeof signalPhases)[number]
   contrast_confirmed: boolean
@@ -73,6 +109,7 @@ export interface GameSnapshot extends SaveEntry {
     devices: Record<string, Record<string, Scalar>>
     observations: { topic: string; text: string }[]
     lighthouse_signal?: LighthouseSignal
+    lighthouse_tide?: LighthouseTide
   }
   available_actions: Action[]
   presentation: {
@@ -166,6 +203,61 @@ function parseSignal(value: unknown, role: SaveEntry['role']): LighthouseSignal 
     ...(data.private_hint !== undefined ? { private_hint: text(data.private_hint) } : {}),
   }
 }
+function parseTide(value: unknown, role: SaveEntry['role']): LighthouseTide {
+  const data = object(value)
+  const phase = tidePhases.find((item) => item === data.phase)
+  const commands = list(data.commands, (value) => {
+    const command = (Object.keys(tideRoles) as TideCommand[]).find((item) => item === value)
+    return command && tideRoles[command] === role ? command : invalidResponse()
+  })
+  function reference(value: unknown): string | null {
+    if (value === null) return null
+    if (
+      typeof value === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)
+    )
+      return value
+    return invalidResponse()
+  }
+  if (
+    !phase ||
+    typeof data.powered !== 'boolean' ||
+    typeof data.calibrated !== 'boolean' ||
+    typeof data.stale !== 'boolean' ||
+    (role === 'b' &&
+      (data.records !== undefined ||
+        data.reading !== undefined ||
+        data.reading_id !== null ||
+        data.submitted !== undefined)) ||
+    (role === 'a' &&
+      (data.scan !== undefined || data.scan_id !== null || data.verification_id !== null))
+  )
+    return invalidResponse()
+  return {
+    phase,
+    commands,
+    powered: data.powered,
+    calibrated: data.calibrated,
+    stale: data.stale,
+    status: text(data.status),
+    reading_id: reference(data.reading_id),
+    range_id: reference(data.range_id),
+    scan_id: reference(data.scan_id),
+    verification_id: reference(data.verification_id),
+    ...(data.records !== undefined
+      ? {
+          records: list(data.records, (value) => {
+            const record = object(value)
+            return { key: identifier(record.key), label: text(record.label) }
+          }),
+        }
+      : {}),
+    ...(data.reading !== undefined ? { reading: text(data.reading) } : {}),
+    ...(data.submitted !== undefined ? { submitted: text(data.submitted) } : {}),
+    ...(data.scan !== undefined ? { scan: text(data.scan) } : {}),
+  }
+}
+
 export function parseGame(v: unknown): GameSnapshot {
   const r = object(v),
     entry = parseEntry(r),
@@ -259,6 +351,7 @@ export function parseGame(v: unknown): GameSnapshot {
               'clue_shared',
               'scene_entered',
               'signal_locked',
+              'clock_calibrated',
               'clock_repaired',
               'route_confirmed',
               'track_scanned',
@@ -283,6 +376,9 @@ export function parseGame(v: unknown): GameSnapshot {
       devices,
       ...(personal.lighthouse_signal !== undefined
         ? { lighthouse_signal: parseSignal(personal.lighthouse_signal, entry.role) }
+        : {}),
+      ...(personal.lighthouse_tide !== undefined
+        ? { lighthouse_tide: parseTide(personal.lighthouse_tide, entry.role) }
         : {}),
       observations: list(personal.observations, (x) => {
         const o = object(x)

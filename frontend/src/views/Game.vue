@@ -7,6 +7,7 @@ import AudioControls from '../components/game/AudioControls.vue'
 import ActionPanel from '../components/game/ActionPanel.vue'
 import Device from '../components/game/Device.vue'
 import SignalPanel from '../components/game/SignalPanel.vue'
+import TidePanel from '../components/game/TidePanel.vue'
 import { useGameStore } from '../stores/game'
 import { useIdentityStore } from '../stores/identity'
 const route = useRoute(),
@@ -142,6 +143,13 @@ function discardOriginal() {
         :role="game.snapshot.role"
         :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
         @command="game.submitSignal"
+      />
+      <TidePanel
+        v-if="game.snapshot.personal.lighthouse_tide"
+        :tide="game.snapshot.personal.lighthouse_tide"
+        :role="game.snapshot.role"
+        :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
+        @command="game.submitTide"
       />
       <div class="game-columns">
         <ActionPanel

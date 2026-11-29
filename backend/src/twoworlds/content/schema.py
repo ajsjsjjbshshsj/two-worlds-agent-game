@@ -414,6 +414,61 @@ class InitialState(ContentModel):
         return self
 
 
+TideWindow = Literal["early", "middle", "late"]
+SweepMode = Literal["quick", "outer", "coastal"]
+ChannelReading = Literal["clear", "blocked", "unreadable"]
+
+
+class TideArchiveDefinition(ContentModel):
+    key: Identifier
+    label: Text
+    text: Text
+    windows: Annotated[tuple[TideWindow, ...], Field(min_length=1, max_length=3)]
+
+
+class TideSweepDefinition(ContentModel):
+    mode: SweepMode
+    text: Text
+    windows: Annotated[tuple[TideWindow, ...], Field(min_length=1, max_length=3)]
+
+
+class ChannelDefinition(ContentModel):
+    window: TideWindow
+    sections: tuple[ChannelReading, ChannelReading, ChannelReading]
+
+
+class LighthouseTideDefinition(ContentModel):
+    archives: Annotated[
+        tuple[TideArchiveDefinition, ...], Field(min_length=1, max_length=8)
+    ]
+    sweeps: tuple[TideSweepDefinition, TideSweepDefinition, TideSweepDefinition]
+    channels: tuple[ChannelDefinition, ChannelDefinition, ChannelDefinition]
+
+    @model_validator(mode="after")
+    def valid_measurement_plan(self) -> Self:
+        if (
+            len({item.key for item in self.archives}) != len(self.archives)
+            or {item.mode for item in self.sweeps} != {"quick", "outer", "coastal"}
+            or {item.window for item in self.channels} != {"early", "middle", "late"}
+            or any(
+                len(set(item.windows)) != len(item.windows)
+                for item in (*self.archives, *self.sweeps)
+            )
+        ):
+            raise ValueError("invalid tide measurement definitions")
+        continuous = {
+            item.window for item in self.channels if item.sections == ("clear",) * 3
+        }
+        if not any(
+            len(common := set(archive.windows) & set(sweep.windows)) == 1
+            and common <= continuous
+            for archive in self.archives
+            for sweep in self.sweeps
+        ):
+            raise ValueError("tide content needs a reachable continuous route")
+        return self
+
+
 class ScriptVersion(ContentModel):
     """一个不可变的剧本版本：所有声明在此汇总，引用完整性最后统一校验。"""
 
@@ -422,6 +477,9 @@ class ScriptVersion(ContentModel):
         default=None, exclude_if=lambda value: value is None
     )
     lighthouse_l03: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    lighthouse_tide: LighthouseTideDefinition | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     initial_state: InitialState
@@ -451,5 +509,17 @@ class ScriptVersion(ContentModel):
             self.metadata.id != "lighthouse" or self.puzzle_rules != "p0_v1"
         ):
             raise ValueError("L03 requires Lighthouse P0 rules")
+        if self.lighthouse_tide and (
+            not self.lighthouse_l03
+            or not any(
+                fact.id == "clock_calibrated"
+                and fact.audience == "public"
+                and fact.initial_value is False
+                for fact in self.facts
+            )
+        ):
+            raise ValueError(
+                "Lighthouse tide rules require L03 and the clock calibration fact"
+            )
         validate_references(self)
         return self

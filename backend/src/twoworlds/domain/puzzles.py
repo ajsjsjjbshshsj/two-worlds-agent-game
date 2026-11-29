@@ -197,6 +197,9 @@ class TideRescan(Evidence):
     scan_id: EvidenceId
     range_id: EvidenceId
     window: TideWindow
+    continuous_sections: tuple[Literal[True], Literal[True], Literal[True]] | None = (
+        Field(default=None, exclude_if=lambda value: value is None)
+    )
 
     @property
     def parents(self) -> tuple[UUID, ...]:
@@ -659,6 +662,28 @@ class EchoState(PuzzleState):
         )
 
 
+class ClockCalibration(Milestone):
+    stabilized_version: PositiveInt
+
+    @model_validator(mode="after")
+    def check_order(self) -> Self:
+        if self.stabilized_version >= self.accepted_version:
+            raise ValueError("stable supply must precede calibration")
+        return self
+
+
+class ClockState(_PuzzleModel):
+    mode: Literal["direct", "steady"] = "direct"
+    stabilized_version: PositiveInt | None = None
+    calibrated: ClockCalibration | None = None
+
+    @model_validator(mode="after")
+    def check_supply(self) -> Self:
+        if (self.mode == "steady") != (self.stabilized_version is not None):
+            raise ValueError("steady supply must have a confirmed change")
+        return self
+
+
 class TideState(PuzzleState):
     evidence_slots = {
         "reading": TideReading,
@@ -721,6 +746,12 @@ class TideState(PuzzleState):
         if self.confirmed is not None and self.active_evidence():
             raise ValueError("confirmed route cannot have active tide evidence")
         return self
+
+    def replace_scan(self) -> Self:
+        return self._invalidate(("scan", "rescan", "verification"), reason="replaced")
+
+    def invalidate_range_dependents(self) -> Self:
+        return self._invalidate(("rescan", "verification"), reason="replaced")
 
     def change_tide_config(self) -> Self:
         return self._invalidate(
@@ -844,6 +875,7 @@ class ApproachState(PuzzleState):
 class LighthousePuzzles(_PuzzleModel):
     story: Literal["lighthouse"] = "lighthouse"
     l03: EchoState = EchoState()
+    l04: ClockState | None = Field(default=None, exclude_if=lambda value: value is None)
     l05: TideState = TideState()
 
     def chapters(self) -> tuple[PuzzleState, ...]:

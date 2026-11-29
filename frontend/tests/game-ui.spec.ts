@@ -2,6 +2,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import SceneRenderer from '../src/components/game/SceneRenderer.vue'
 import ActionPanel from '../src/components/game/ActionPanel.vue'
+import TidePanel from '../src/components/game/TidePanel.vue'
 import { parseGame } from '../src/types/game'
 import { protectedImage } from '../src/services/media'
 import { game } from './game-fixture'
@@ -198,5 +199,60 @@ it('a 401 from an old image request cannot expire the new session', async () => 
   resolve(new Response('', { status: 401 }))
   await flushPromises()
   expect(w.emitted('sessionExpired')).toBeUndefined()
+  w.unmount()
+})
+
+const observerTide = {
+  phase: 'ready_for_rescan',
+  commands: ['verify_tide_sweep'],
+  powered: true,
+  calibrated: true,
+  stale: false,
+  status: '能源路由到灯塔。负载平稳。',
+  reading_id: null,
+  range_id: '0a1dd09f-f76f-506d-958c-61da50fd4f5f',
+  scan_id: '351a4bea-b99d-5ba9-b73c-bf2d130d82ee',
+  scan: '我的沿岸测量',
+  verification_id: null,
+} as const
+
+function observerSnapshot(tide: Record<string, unknown> = observerTide) {
+  const save = game()
+  return { ...save, role: 'b', personal: { ...save.personal, lighthouse_tide: tide } }
+}
+
+it('rejects partner tide records, partner actions and invalid proof identifiers', () => {
+  const own = parseGame(observerSnapshot()).personal.lighthouse_tide
+  expect(own?.scan).toBe('我的沿岸测量')
+  for (const unauthorized of [
+    { ...observerTide, reading: '搭档潮刻' },
+    { ...observerTide, commands: ['submit_tide_range'] },
+    { ...observerTide, verification_id: 'middle' },
+  ]) {
+    expect(() => parseGame(observerSnapshot(unauthorized))).toThrow()
+  }
+  expect(() => parseGame({ ...observerSnapshot(), role: 'a' })).toThrow()
+})
+
+it('offers the server-authorized rescan and removes it when power is lost', async () => {
+  const ready = parseGame(observerSnapshot()).personal.lighthouse_tide!
+  const w = mount(TidePanel, { props: { tide: ready, role: 'b', disabled: false } })
+  await w.get('button').trigger('click')
+  expect(w.emitted('command')).toEqual([['verify_tide_sweep']])
+  const cut = parseGame(
+    observerSnapshot({
+      ...observerTide,
+      phase: 'wait_power',
+      powered: false,
+      stale: true,
+      scan_id: null,
+      scan: undefined,
+      commands: [],
+    }),
+  ).personal.lighthouse_tide!
+  await w.setProps({ tide: cut })
+  expect(w.find('button').exists()).toBe(false)
+  expect(w.text()).toContain('恢复供电后，请重新扫描')
+  expect(w.text()).not.toContain('我的沿岸测量')
   w.unmount()
 })

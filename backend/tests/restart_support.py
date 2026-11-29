@@ -27,7 +27,15 @@ def until(predicate):
     raise AssertionError("Timed out waiting for the recovery test process")
 
 
-def config(root, backend, mongo=None, *, origin=ORIGIN, signal_content=False):
+def config(
+    root,
+    backend,
+    mongo=None,
+    *,
+    origin=ORIGIN,
+    signal_content=False,
+    tide_content=False,
+):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -36,6 +44,8 @@ def config(root, backend, mongo=None, *, origin=ORIGIN, signal_content=False):
     publish(identifier="starline")
     if signal_content:
         publish(version="1.1.0", source_version="1.1.0")
+    if tide_content:
+        publish(version="1.2.0", source_version="1.2.0")
     env = {
         **os.environ,
         "TWOWORLDS_STORAGE_BACKEND": backend,

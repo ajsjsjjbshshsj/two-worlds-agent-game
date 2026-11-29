@@ -4,6 +4,7 @@ From backend: uv run --locked python -m tests.lighthouse_signal_browser
 Set CHROMIUM_PATH to use a system Chromium instead of Playwright's installation.
 """
 
+from contextlib import contextmanager
 import os
 import re
 from pathlib import Path
@@ -27,14 +28,28 @@ def ready(url):
 
 
 def main():
+    serve(play, "1.1.0")
+    print(
+        "L03 dual Chromium: two sessions, UI contrast, wrong reply, retry, verify, lock and reload passed"
+    )
+
+
+def serve(scenario, version):
+
     frontend = Path(__file__).resolve().parents[2] / "frontend"
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     ui = f"http://127.0.0.1:{port}"
-    with TemporaryDirectory(prefix="twoworlds-l03-browser-") as directory:
+    with TemporaryDirectory(prefix="twoworlds-lighthouse-browser-") as directory:
         root = Path(directory)
-        env, api = config(root, "sqlite", origin=f"{ORIGIN},{ui}", signal_content=True)
+        env, api = config(
+            root,
+            "sqlite",
+            origin=f"{ORIGIN},{ui}",
+            signal_content=version == "1.1.0",
+            tide_content=version == "1.2.0",
+        )
         with (
             server(root, env, api),
             (root / "vite.log").open("wb") as log,
@@ -56,29 +71,28 @@ def main():
         ):
             try:
                 until(lambda: ready(ui))
-                play(root, api, ui)
+                scenario(root, api, ui)
             finally:
                 vite.terminate()
-    print(
-        "L03 dual Chromium: two sessions, UI contrast, wrong reply, retry, verify, lock and reload passed"
-    )
 
 
-def play(root, api, ui):
+@contextmanager
+def game_pages(root, api, ui, version, *, mobile=False):
     with httpx.Client(base_url=api, trust_env=False) as http:
         game = Platform(http, lambda: None)
         a = register(http, root, unique_email(), "守灯人")
         b = register(http, root, unique_email(), "观测者")
         _, _, pair = game.pair(a=a, b=b)
-        save = game.save(a, pair, version="1.1.0")
+        save = game.save(a, pair, version=version)
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             executable_path=os.environ.get("CHROMIUM_PATH")
         )
         pages = []
-        for actor in (a, b):
-            context = browser.new_context()
+        for index, actor in enumerate((a, b)):
+            viewport = {"width": 390, "height": 844} if mobile and index == 0 else None
+            context = browser.new_context(viewport=viewport)
             context.add_cookies(
                 [
                     {
@@ -94,63 +108,74 @@ def play(root, api, ui):
             expect(page.get_by_role("heading", name="信号验证")).to_be_visible()
             pages.append(page)
 
-        keeper, observer = pages
+        try:
+            yield pages, lambda version: both_see(pages, version)
+        finally:
+            browser.close()
 
-        def both_see(version):
-            for page in pages:
-                expect(page.locator('[data-test="save-entry"]')).to_contain_text(
-                    re.compile(rf"进度\s+{version}\b"), timeout=10_000
-                )
 
-        for version, page in enumerate(pages, 1):
-            page.locator('form[data-kind="inspect"] button').click()
-            both_see(version)
-        filter_action = observer.locator('form[data-kind="set_filter"]')
-        filter_action.locator('select[name="filter"]').select_option(label="amber")
-        filter_action.locator("button").click()
-        both_see(3)
-        expect(observer.get_by_text("当前滤镜amber", exact=False)).to_be_visible()
+def both_see(pages, version):
+    for page in pages:
+        expect(page.locator('[data-test="save-entry"]')).to_contain_text(
+            re.compile(rf"进度\s+{version}\b"), timeout=10_000
+        )
 
-        emitter = keeper.locator('form[data-kind="set_emitter"]')
-        emitter.locator('select[name="angle"]').select_option(label="90")
-        emitter.locator("button").click()
-        both_see(4)
-        expect(
-            keeper.get_by_text("发射器当前角度90°，光型steady。", exact=False)
-        ).to_be_visible()
-        emitter.locator('select[name="angle"]').select_option(label="90")
-        emitter.locator('select[name="pattern"]').select_option(label="pulse")
-        emitter.locator("button").click()
-        both_see(5)
-        keeper.get_by_role("button", name="标记光型变化").click()
-        both_see(6)
-        observer.get_by_role("button", name="确认前后光束对照").click()
-        both_see(7)
-        observer.get_by_role("button", name="发出挑战").click()
-        both_see(8)
-        expect(keeper.get_by_text("当前挑战：短、长")).to_be_visible()
-        expect(observer.get_by_text("维护带：", exact=False)).to_have_count(0)
 
-        keeper.get_by_label("第一拍").select_option("short")
-        keeper.get_by_label("第二拍").select_option("long")
-        keeper.get_by_role("button", name="提交回信").click()
-        expect(keeper.get_by_text("回信节拍不匹配", exact=False)).to_be_visible()
-        keeper.get_by_label("第一拍").select_option("long")
-        keeper.get_by_label("第二拍").select_option("short")
-        keeper.get_by_role("button", name="提交回信").click()
-        both_see(9)
-        observer.get_by_role("button", name="核验回信").click()
-        both_see(10)
-        expect(observer.get_by_text("我的回信", exact=False)).to_have_count(0)
-        observer.get_by_role("button", name="锁定信号").click()
-        both_see(11)
+def complete_signal(pages, both_see):
+    keeper, observer = pages
+    for version, page in enumerate(pages, 1):
+        page.locator('form[data-kind="inspect"] button').click()
+        both_see(version)
+    filter_action = observer.locator('form[data-kind="set_filter"]')
+    filter_action.locator('select[name="filter"]').select_option(label="amber")
+    filter_action.locator("button").click()
+    both_see(3)
+    expect(observer.get_by_text("当前滤镜amber", exact=False)).to_be_visible()
+
+    emitter = keeper.locator('form[data-kind="set_emitter"]')
+    emitter.locator('select[name="angle"]').select_option(label="90")
+    emitter.locator("button").click()
+    both_see(4)
+    expect(
+        keeper.get_by_text("发射器当前角度90°，光型steady。", exact=False)
+    ).to_be_visible()
+    emitter.locator('select[name="angle"]').select_option(label="90")
+    emitter.locator('select[name="pattern"]').select_option(label="pulse")
+    emitter.locator("button").click()
+    both_see(5)
+    keeper.get_by_role("button", name="标记光型变化").click()
+    both_see(6)
+    observer.get_by_role("button", name="确认前后光束对照").click()
+    both_see(7)
+    observer.get_by_role("button", name="发出挑战").click()
+    both_see(8)
+    expect(keeper.get_by_text("当前挑战：短、长")).to_be_visible()
+    expect(observer.get_by_text("维护带：", exact=False)).to_have_count(0)
+
+    keeper.get_by_label("第一拍").select_option("short")
+    keeper.get_by_label("第二拍").select_option("long")
+    keeper.get_by_role("button", name="提交回信").click()
+    expect(keeper.get_by_text("回信节拍不匹配", exact=False)).to_be_visible()
+    keeper.get_by_label("第一拍").select_option("long")
+    keeper.get_by_label("第二拍").select_option("short")
+    keeper.get_by_role("button", name="提交回信").click()
+    both_see(9)
+    observer.get_by_role("button", name="核验回信").click()
+    both_see(10)
+    expect(observer.get_by_text("我的回信", exact=False)).to_have_count(0)
+    observer.get_by_role("button", name="锁定信号").click()
+    both_see(11)
+
+
+def play(root, api, ui):
+    with game_pages(root, api, ui, "1.1.0") as (pages, both_see):
+        complete_signal(pages, both_see)
         for page in pages:
             expect(page.get_by_text("信号已锁定", exact=True)).to_be_visible()
             expect(page.locator('[data-test="save-entry"]')).to_contain_text("repair")
             page.reload()
             expect(page.get_by_text("信号已锁定", exact=True)).to_be_visible()
             expect(page.get_by_role("button", name="锁定信号")).to_have_count(0)
-        browser.close()
 
 
 if __name__ == "__main__":

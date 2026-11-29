@@ -99,6 +99,7 @@ class GameState(ContentModel):
         if isinstance(puzzles, LighthousePuzzles):
             milestones = (
                 ("signal_locked", puzzles.l03.locked),
+                ("clock_calibrated", puzzles.l04.calibrated if puzzles.l04 else None),
                 ("route_confirmed", puzzles.l05.confirmed),
             )
         else:

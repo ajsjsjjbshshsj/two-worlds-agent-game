@@ -19,7 +19,7 @@ from twoworlds.content.schema import (
 from .audio import operation_sounds
 from .engine import shareable_clue_ids, validate_state_and_script
 from .errors import DomainError
-from .mechanics import lighthouse_signal
+from .mechanics import lighthouse_signal, lighthouse_tide
 from .mechanics.common import conditions_met
 from .models import GameState
 from .persistence import DialogueTurn, Question, UTCDateTime
@@ -72,6 +72,7 @@ class ObservationView(ContentModel):
 class PuzzleMilestoneView(ContentModel):
     kind: Literal[
         "signal_locked",
+        "clock_calibrated",
         "route_confirmed",
         "track_published",
         "rail_installed",
@@ -138,6 +139,30 @@ class LighthouseSignalView(ContentModel):
     )
 
 
+class TideRecordView(ContentModel):
+    key: Identifier
+    label: str
+
+
+class LighthouseTideView(ContentModel):
+    phase: lighthouse_tide.TidePhase
+    commands: tuple[lighthouse_tide.TideAction, ...]
+    powered: StrictBool
+    calibrated: StrictBool
+    status: str
+    records: tuple[TideRecordView, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    reading_id: EvidenceId | None = None
+    reading: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    submitted: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    range_id: EvidenceId | None = None
+    scan_id: EvidenceId | None = None
+    scan: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    verification_id: EvidenceId | None = None
+    stale: StrictBool
+
+
 class PersonalView(ContentModel):
     clues: tuple[ClueView, ...]
     dialogue: tuple[DialogueView, ...] = ()
@@ -147,6 +172,9 @@ class PersonalView(ContentModel):
         default=None, exclude_if=lambda value: value is None
     )
     lighthouse_signal: LighthouseSignalView | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    lighthouse_tide: LighthouseTideView | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     puzzle_evidence_history: tuple[PuzzleEvidenceHistoryView, ...] | None = Field(
@@ -257,6 +285,12 @@ def _actions(
         for action in sorted(script.actions, key=lambda item: item.id)
         if role in action.roles
         and not (script.lighthouse_l03 and action.kind in lighthouse_signal.COMMANDS)
+        and not (script.lighthouse_tide and action.kind == "confirm_route")
+        and not (
+            script.lighthouse_tide
+            and action.kind == "repair_clock"
+            and not lighthouse_tide.clock_ready(state)
+        )
         and state.scene_id in action.scene_ids
         and conditions_met(state, action.preconditions)
     ]
@@ -354,6 +388,71 @@ def _lighthouse_signal(
     )
 
 
+def _lighthouse_tide(
+    state: GameState, script: ScriptVersion, role: Role
+) -> LighthouseTideView | None:
+    content = script.lighthouse_tide
+    if not content or not state.fact("signal_locked"):
+        return None
+    _, clock, tide = lighthouse_tide.state_parts(state)
+    power = lighthouse_tide.powered(state)
+    stable = power and clock.mode == "steady"
+    reading = tide.reading if role == "a" else None
+    submitted = tide.submitted_reading if role == "a" else None
+    scan = tide.scan if role == "b" else None
+    archives = {item.key: item for item in content.archives}
+    sweeps = {item.mode: item for item in content.sweeps}
+    windows = {"early": "早段", "middle": "中段", "late": "晚段"}
+
+    if role == "a":
+        status = (
+            "时钟断电。"
+            if not power
+            else "齿轮仍在抖动，等搭档稳住供电。"
+            if not stable
+            else "齿轮运转平稳。擦痕不是基准，复位看静止刻线。"
+            if "a_clock_gears" in state.discovered_clues
+            else "齿轮运转平稳。可以检查时钟齿轮。"
+        )
+    else:
+        target = "灯塔" if power else "岸侧"
+        load = (
+            "稳流，读数平稳"
+            if stable
+            else "直送，负载有波动"
+            if power
+            else "灯塔无负载"
+        )
+        status = f"能源路由到{target}。负载仪表显示{load}。"
+
+    return LighthouseTideView(
+        phase=lighthouse_tide.phase(state),
+        commands=lighthouse_tide.available_commands(state, role),
+        powered=power,
+        calibrated=clock.calibrated is not None,
+        status=status,
+        records=tuple(
+            TideRecordView(key=item.key, label=item.label) for item in content.archives
+        )
+        if role == "a" and state.fact("clock_repaired") and not tide.confirmed
+        else None,
+        reading_id=reading.id if reading else None,
+        reading=archives[reading.record_key].text if reading else None,
+        submitted="、".join(windows[window] for window in submitted.windows)
+        if submitted
+        else None,
+        range_id=tide.tide_range.id if tide.tide_range else None,
+        scan_id=scan.id if scan else None,
+        scan=sweeps[scan.mode].text if scan else None,
+        verification_id=tide.verification.id
+        if role == "b" and tide.verification
+        else None,
+        stale=any(item.role == role for item in tide.history)
+        and not tide.verification
+        and not tide.confirmed,
+    )
+
+
 def _puzzle_evidence(
     state: GameState, role: Role
 ) -> tuple[PuzzleEvidenceView, ...] | None:
@@ -417,6 +516,7 @@ def _puzzle_milestones(state: GameState) -> tuple[PuzzleMilestoneView, ...] | No
     if isinstance(puzzles, LighthousePuzzles):
         values = (
             ("signal_locked", puzzles.l03.locked),
+            ("clock_calibrated", puzzles.l04.calibrated if puzzles.l04 else None),
             ("route_confirmed", puzzles.l05.confirmed),
         )
     else:
@@ -495,6 +595,7 @@ def project_save(
         ),
         personal=PersonalView(
             lighthouse_signal=_lighthouse_signal(state, script, role),
+            lighthouse_tide=_lighthouse_tide(state, script, role),
             puzzle_evidence=_puzzle_evidence(state, role),
             puzzle_evidence_history=_puzzle_evidence_history(state, role),
             clues=tuple(
