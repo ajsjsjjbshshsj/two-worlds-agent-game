@@ -33,6 +33,7 @@ MilestoneKind = Literal[
     "clue_shared",
     "scene_entered",
     "signal_locked",
+    "clock_calibrated",
     "clock_repaired",
     "route_confirmed",
     "track_scanned",
@@ -43,6 +44,7 @@ MilestoneKind = Literal[
 ]
 _FACT_STEPS = {
     "signal_locked": "跨时信号已锁定。",
+    "clock_calibrated": "灯塔时钟已共同校准。",
     "clock_repaired": "灯塔时钟已修复。",
     "route_confirmed": "航道已共同验证。",
     "track_scanned": "列车声呐已定位缺轨段。",

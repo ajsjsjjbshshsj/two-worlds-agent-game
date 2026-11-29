@@ -18,11 +18,23 @@ def update_puzzle_configuration(before: GameState, after: GameState) -> Puzzles 
         optics = _changed(before, after, "emitter", "angle", "pattern") or _changed(
             before, after, "filter", "filter"
         )
-        tide = _changed(before, after, "power_router", "target") or (
-            before.fact("clock_repaired") != after.fact("clock_repaired")
+        old_clock = (
+            before.puzzles.l04
+            if isinstance(before.puzzles, LighthousePuzzles)
+            else None
+        )
+        tide = (
+            (
+                old_clock is not None
+                and puzzles.l04 is not None
+                and old_clock.mode != puzzles.l04.mode
+            )
+            or _changed(before, after, "power_router", "target")
+            or (before.fact("clock_repaired") != after.fact("clock_repaired"))
         )
         return LighthousePuzzles(
             l03=puzzles.l03.change_optics() if optics else puzzles.l03,
+            l04=puzzles.l04,
             l05=puzzles.l05.change_tide_config() if tide else puzzles.l05,
         )
     if isinstance(puzzles, StarlinePuzzles):

@@ -14,7 +14,13 @@ import {
   savePending,
   type PendingScope,
 } from '../services/pending'
-import { validParameter, type Beat, type GameSnapshot, type SignalCommand } from '../types/game'
+import {
+  validParameter,
+  type Beat,
+  type GameSnapshot,
+  type SignalCommand,
+  type TideCommand,
+} from '../types/game'
 
 function sameSave(a: GameSnapshot, b: GameSnapshot) {
   return (
@@ -274,6 +280,13 @@ export const useGameStore = defineStore('game', () => {
               POWER_BUDGET_EXCEEDED: '设备总功率超过预算，请重新分配能源。',
               WRONG_TRACK: '当前轨道与已确认信号不符，请与搭档核对。',
               SIGNAL_UNSTABLE: '信号尚未稳定，请交流当前观察并调整设备。',
+              CLOCK_UNPOWERED: '时钟已断电，请让观测站恢复灯塔供电。',
+              CLOCK_SUPPLY_UNSTABLE: '齿轮尚未稳定，请核对供电档位。',
+              CLOCK_ALIGNMENT_WRONG: '复位位置不对，请重新查看齿轮上的刻线。',
+              CLOCK_NOT_CALIBRATED: '请先在稳流供电下完成机械校准。',
+              TIDE_NO_OVERLAP: '两份证据没有重合窗口，换一种扫描再试。',
+              TIDE_OVERLAP_AMBIGUOUS: '仍有多个可能窗口，请提高扫描分辨率。',
+              TIDE_RESCAN_FAILED: '定向复扫无法确认全程畅通，请核对供电、档案和扫描方式。',
               ECHO_REPLY_WRONG: '回信节拍不匹配，请核对后重试。',
               ECHO_STAGE_MISMATCH: '当前挑战尚未到达此阶段，请核对双方进度。',
               EVIDENCE_STALE: '当前证据已失效，请读取最新进度。',
@@ -346,13 +359,40 @@ export const useGameStore = defineStore('game', () => {
     }
     return submitAction(kind, { challenge_id: signal.challenge_id }, kind)
   }
+  function submitTide(kind: TideCommand, choice?: string) {
+    const tide = snapshot.value?.personal.lighthouse_tide
+    if (!tide?.commands.includes(kind)) return
+    switch (kind) {
+      case 'stabilize_supply':
+      case 'scan_tide_sweep':
+        if (choice) return submitAction(kind, { mode: choice }, kind)
+        break
+      case 'align_clock_index':
+        if (choice) return submitAction(kind, { position: choice }, kind)
+        break
+      case 'inspect_tide_record':
+        if (tide.records?.some((record) => record.key === choice))
+          return submitAction(kind, { record_key: choice }, kind)
+        break
+      case 'submit_tide_range':
+        if (tide.reading_id) return submitAction(kind, { reading_id: tide.reading_id }, kind)
+        break
+      case 'verify_tide_sweep':
+        if (tide.range_id && tide.scan_id)
+          return submitAction(kind, { range_id: tide.range_id, scan_id: tide.scan_id }, kind)
+        break
+      case 'confirm_route':
+        if (tide.verification_id)
+          return submitAction(kind, { verification_id: tide.verification_id }, kind)
+    }
+  }
   function submit(actionId: string, args: Record<string, unknown>) {
     return submitAction(actionId, args)
   }
   async function submitAction(
     actionId: string,
     args: Record<string, unknown>,
-    signalKind?: SignalCommand,
+    puzzleKind?: SignalCommand | TideCommand,
   ) {
     const s = snapshot.value,
       account = identity.account
@@ -367,19 +407,19 @@ export const useGameStore = defineStore('game', () => {
     )
       return
     const action = s.available_actions.find((a) => a.id === actionId)
-    if (!signalKind && (!action || !validArgs(action.parameters, args))) {
+    if (!puzzleKind && (!action || !validArgs(action.parameters, args))) {
       error.value = '请使用当前可用行动并填写合法参数。'
       return
     }
     const command: Command = {
       request_id: crypto.randomUUID(),
       expected_version: s.version,
-      kind: signalKind ?? action!.kind,
+      kind: puzzleKind ?? action!.kind,
       args: structuredClone(args),
     }
     const scope = pendingScope(account.id, s)
     const eligible =
-      !signalKind &&
+      !puzzleKind &&
       !!action &&
       canPersistCommand(command) &&
       validArgs(action.parameters, args, true)
@@ -515,6 +555,7 @@ export const useGameStore = defineStore('game', () => {
     load,
     submit,
     submitSignal,
+    submitTide,
     retry,
     resubmit,
     discardPending,
