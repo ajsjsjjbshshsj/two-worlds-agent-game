@@ -33,12 +33,12 @@
 | --- | --- | --- |
 | L04/L05 专项 | `uv run --locked pytest -q tests/domain/test_lighthouse_tide.py tests/api/test_lighthouse_tide.py`，另以 `-k cross_saves` 运行补充用例。使用隔离 SQLite 与 MongoDB 7.0.48 | 29 项通过，其中 8 项领域、21 项 API。覆盖真实进程重启、A/B 的 HTTP 和 TCP WebSocket 投影、NPC 输入、已提交但未收到响应、同 UUID 去重、双连接 CAS 和跨档凭据隔离 |
 | 仓储契约 | 设置 `TWOWORLDS_TEST_BACKEND=sqlite` 或 `mongo`，运行 `uv run --locked pytest -q tests/storage/test_repository_contract.py` | 各 44 项通过 |
-| Chromium | 安装前端锁定依赖与 Playwright Chromium 后，在 `backend/` 执行 `uv run --locked python -m tests.lighthouse_signal_browser` 和 `uv run --locked python -m tests.lighthouse_tide_browser`。本机浏览器用 `CHROMIUM_PATH` 指定 | L03 独立路径通过。L05 的两个独立会话共用真实 SQLite API 和 WS。两条路径均加入现有 CI 的 SQLite 浏览器验收 |
+| Chromium | 安装前端锁定依赖与 Playwright Chromium 后，在 `backend/` 执行 `uv run --locked python -m tests.lighthouse_signal_browser` 和 `uv run --locked python -m tests.lighthouse_tide_browser`。本机浏览器用 `CHROMIUM_PATH` 指定 | L03 独立路径通过。L05 的两个独立会话共用真实 SQLite API 和 WS，390px 视口与桌面分别验证 A/B 操作。两种结局均完成并在刷新后显示正确的公开回顾。两个模块均加入现有 CI 的 SQLite 浏览器验收 |
 | 前端 | `npm run typecheck`、`npm run test:unit`、`npm run build`、`npm run format:check` | 476 项 Vitest 及其余检查通过 |
 | 后端静态 | `uv run --locked ruff check .`、`uv run --locked ruff format --check .`、`uv lock --check --offline` | 通过 |
 | 后端全量 | 配置真实 `MONGO_URI` 与 `TWOWORLDS_TEST_MONGO_IMAGE=mongo:7.0.48` 后执行 `uv run --locked python -m pytest -ra --tb=short` | 全量和 CI 最终统计见 PR 的验证记录 |
 
-正常路径 23 条接受命令。先完成 L03（11 条），再给灯塔供电、查齿轮、选稳流、复位、修钟（累计 16）。A 打开完整潮刻册并提交，B 沿岸细扫、定向复扫、确认航路（累计 21），A/B 共同选择 `guide_now` 或 `wait_tide`（累计 23）。容错浏览器路线先经历错回信、错复位、外缘无交集，再细扫、复扫、主动断电、复电、重采和确认。两个分支各预期 28 条接受命令。领域测试另覆盖 12 轮粗测失败后细扫确认，确认时使用 55 条接受命令。三条预算均低于每档 512 条上限。
+正常路径 23 条接受命令。先完成 L03（11 条），再给灯塔供电、查齿轮、选稳流、复位、修钟（累计 16）。A 打开完整潮刻册并提交，B 沿岸细扫、定向复扫、确认航路（累计 21），A/B 共同选择 `guide_now` 或 `wait_tide`（累计 23）。容错浏览器路线先经历错回信、错复位、外缘无交集，再细扫、复扫、主动断电、复电、重采和确认。两个分支均实测 28 条接受命令。领域测试另覆盖 12 轮粗测失败后细扫确认，确认时使用 55 条接受命令。三条预算均低于每档 512 条上限。
 
 ## 剩余边界
 
