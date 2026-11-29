@@ -15,7 +15,10 @@
 | Linux 原生 SQLite | 在 backend 执行 `uv run --locked python -m tests.starline_local_demo`。两个 Chromium 会话从注册进入同一存档。含试错路径接受 23 次操作，双方刷新、后端进程重启后仍为进度 23、S02 已复核、施工位置 bridge_2、boarding。 |
 | Linux Docker Compose | 依[指南](../playtest/local-play-guide.md)生成包并启动。隔离工程 `tw55-qa` 执行 `uv run --locked python -m tests.starline_local_demo --compose`，实际通过同一流程。前端为 Nginx，两个宿主端口仅绑定回环。本机首次构建下载依赖时因代理 CA 未受信失败；复验只在本机构建步骤挂载系统 CA，继续校验 TLS。 |
 | 规则、API、发布包 | `uv run --locked pytest -q tests/domain/test_starline_survey.py tests/api/test_starline_survey.py tests/test_demo_content.py tests/test_demo_compose.py`，51 项通过。包含无近测/无参照、换批、配置往返、已发布工位持久化、私密投影和真实 SQLite/MongoDB。 |
-| 回归与静态 | 后端全量、双库仓储、Vitest、TypeScript、生产构建、格式、锁文件及最终 CI 结果见本阶段 PR。 |
+| Windows 原生 SQLite | Windows Server 2022 runner，`uv run --locked python -m tests.starline_local_demo`。[真实 Chromium 作业](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/46268206989/job/141362998023)通过，两边从注册走到重启后 v23。首轮 Windows 冷启动时 HTTP 连接超时；探针改为有时限的重试，仍需服务响应成功才开始操作。 |
+| 仓储 | 分别设置 `TWOWORLDS_TEST_BACKEND=sqlite` 和 `mongo`，执行 `uv run --locked pytest -q tests/storage/test_repository_contract.py`。本机 SQLite 44 项、真实 MongoDB 7.0.48 44 项通过。 |
+| 后端全量 | `uv run --locked pytest -q --tb=short`。本机首轮 1,995 过、2 败。SQLite/Mongo 两项既有进程中断用例在旧 WS 首次 recv 时未立即抛出 ConnectionClosed。原断言、WS 和存档服务与基线一致；原样单跑 `tests/api/test_command_restart.py` 两项均过。保留首轮结果，复跑与最终 CI 见 [PR #70](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/pull/70)。 |
+| 前端与静态 | 本机 `npm run test:unit` 484 项通过；`npm run typecheck`、`npm run build`、`npm run format:check`、`uv run --locked ruff check .`、`uv run --locked ruff format --check .`、`uv lock --check --offline`、Demo Compose config、文档相对链接与 `git diff --check` 通过。 |
 
 ## 试玩边界
 
