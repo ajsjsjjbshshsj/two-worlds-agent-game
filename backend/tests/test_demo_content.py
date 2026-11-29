@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from twoworlds.content.packaged import packaged_content
+from twoworlds.content.publication import PublicationStore
 from twoworlds.demo_content import (
     MARKER,
     DemoContentError,
@@ -26,11 +27,15 @@ def test_generate_bundle_uses_real_rules_and_synthetic_approved_media(tmp_path):
     assert manifest["mode"] == MARKER
     assert verify_demo_content(root) == manifest
     assert {item["id"] for item in manifest["stories"]} == {"lighthouse", "starline"}
-    assert sum(item["media"] for item in manifest["stories"]) == 53
+    assert [(s["id"], s["version"], s["media"]) for s in manifest["stories"]] == [
+        ("lighthouse", "1.0.0", 28),
+        ("starline", "1.0.0", 25),
+        ("starline", "1.2.0", 25),
+    ]
     registry = json.loads((root / "releases/registry.json").read_text("utf-8"))
     assert registry["format"] == "twoworlds-publications-v1"
-    releases = list((root / "releases").glob("*/1.0.0/release.json"))
-    assert len(releases) == 2
+    releases = list((root / "releases").glob("*/*/release.json"))
+    assert len(releases) == 3
     for path in releases:
         release = json.loads(path.read_text("utf-8"))
         assert release["reviewed_by"] == "automated test fixture only"
@@ -43,6 +48,20 @@ def test_generate_bundle_uses_real_rules_and_synthetic_approved_media(tmp_path):
     # Formal packaged registry stays empty; no draft or formal file was changed.
     with packaged_content() as content:
         assert content.catalog() == ()
+
+
+def test_demo_starline_versions_bind_their_own_rules_and_media(tmp_path):
+    root = tmp_path / "demo"
+    generate_demo_content(root)
+    store = PublicationStore(root / "releases")
+    old = store.load("starline", "1.0.0")
+    survey = store.load("starline", "1.2.0")
+    assert old.starline_s02 is old.starline_s03 is None
+    assert survey.starline_s02 and survey.starline_s03
+    for asset in survey.media:
+        assert asset.path.startswith("starline/1.2.0/")
+        raw = store.read_media("starline", "1.2.0", asset.id)
+        assert raw.startswith(b"\x89PNG" if asset.kind == "image" else b"RIFF")
 
 
 def test_integrity_tamper_is_rejected(tmp_path):
@@ -114,4 +133,7 @@ def test_cli_generates_and_reports_test_only(tmp_path, capsys):
     assert main([str(root)]) == 0
     output = capsys.readouterr().out
     assert MARKER in output
-    assert "lighthouse 1.0.0" in output and "starline 1.0.0" in output
+    assert all(
+        label in output
+        for label in ("lighthouse 1.0.0", "starline 1.0.0", "starline 1.2.0")
+    )

@@ -321,3 +321,29 @@ it('server-confirmed full membership discards the no-longer-usable issued invita
   expect(pairs.invitation).toBeNull()
   expect(pairs.pairs[0]?.member_count).toBe(2)
 })
+
+it('local Demo starts the chosen edition in a new room and keeps an existing room pinned', async () => {
+  vi.stubEnv('VITE_DEMO_MODE', 'true')
+  try {
+    await authenticate()
+    usePairsStore().pairs = [{ ...pairA, member_count: 2 }]
+    const editions = [{ ...script, content_version: '1.0.0' }, script]
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(json(editions))
+      .mockResolvedValueOnce(json([]))
+      .mockResolvedValueOnce(json(snapshot))
+      .mockResolvedValueOnce(json(editions))
+      .mockResolvedValueOnce(json([summary]))
+    vi.stubGlobal('fetch', fetch)
+    const library = useLibraryStore()
+    await library.load(pairA.id)
+    expect(library.cards.map((c) => c.script.content_version)).toEqual(['1.0.0', '2.0.0'])
+    expect(await library.open(script.id, '1.0.0')).toBe(snapshot.id)
+    expect(JSON.parse(fetch.mock.calls[2]?.[1].body).script_version).toBe('1.0.0')
+    await library.load(pairA.id)
+    expect(library.cards.map((c) => c.script.content_version)).toEqual(['1.0.0'])
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
