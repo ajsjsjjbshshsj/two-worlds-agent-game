@@ -1,177 +1,64 @@
-# Windows 本机双浏览器试玩指南（T17.2.3.1）
+# Windows 本机双人试玩指南
 
-本指南使用**本地 Demo 模式**：Vue 前端 + FastAPI + SQLite + demo AI + console 邮箱验证码。只监听 `127.0.0.1`，不连接外部 AI、不发送真实邮件、不连接正式 MongoDB。页面会明确显示“本地试玩版 · 合成占位素材 · 非正式发布内容”。
+两名玩家共用一台 Windows 电脑，各用一个浏览器和一个本地账号。试玩版《末班星轨》1.2.0 从站台、列车第一次联系开始，到双方安装导轨为止。页面顶端应显示 **本地试玩版 · 合成占位素材 · 非正式发布内容**。想保留解谜体验，可以由观察者保管下方的通关顺序。
 
-> 本轮不是阿里云部署、不是公网 Playtest、不代表正式素材验收。合成图片与音频仅用于在本机体验完整玩法。
+## 打开游戏
 
-## 1. 准备 Docker Desktop
-
-1. 安装并启动 Docker Desktop，确认右下角引擎为 Running。
-2. 在 PowerShell 验证：
-
-```powershell
-docker version
-docker compose version
-```
-
-3. 获取**包含 PR #59 的代码**。先打开 [PR #59](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/pull/59) 查看状态，再按下面两种情况**二选一**：
-
-   **情况 A：PR #59 尚未合并（使用 PR 分支）**
+1. 安装 Git for Windows、uv 和 Docker Desktop。通过 Windows 开始菜单打开 Docker Desktop，选择 Linux 容器，等引擎显示 Running。首次安装若提示启用 WSL 2 或重启，请完成后再打开 PowerShell。
+2. 在 PowerShell 执行以下命令。能够看到 Docker 客户端和服务器版本、Compose 版本和 uv 版本后继续。
 
    ```powershell
-   git clone https://github.com/ajsjsjjbshshsj/two-worlds-agent-game.git
-   cd two-worlds-agent-game
-   git fetch origin
-   git switch codex/t17-2-3-1-local-playable-demo
-   git pull --ff-only
+   git --version
+   uv --version
+   docker version
+   docker compose version
    ```
 
-   **情况 B：PR #59 已经合并（使用主分支）**
+3. 首次获取项目。在本阶段 PR 合并前使用下面的试玩分支。合并后可把分支名换成 `codex/bootstrap`。已有仓库且保留本地修改时，用另一个目录克隆。
 
    ```powershell
-   git clone https://github.com/ajsjsjjbshshsj/two-worlds-agent-game.git
-   cd two-worlds-agent-game
-   git fetch origin
-   git switch codex/bootstrap
-   git pull --ff-only
+   git clone -b codex/t17-3-5-5-starline-s03-local-playtest https://github.com/ajsjsjjbshshsj/two-worlds-agent-game.git tw-local-s03
+   cd tw-local-s03
+   uv python install 3.12
+   uv run --project backend --locked python -m twoworlds.demo_content .local-demo-content
+   docker compose -f compose.demo.yml up -d --build
+   docker compose -f compose.demo.yml ps
    ```
 
-   已有本地仓库时跳过 `git clone` 与 `cd`，进入项目根目录后执行 `git fetch origin`，再选择对应的 `git switch` 与 `git pull --ff-only`。
+   首次构建需要联网下载依赖。生成器应列出 Lighthouse 1.0.0（28 项）、Starline 1.0.0 和 1.2.0（各 25 项）。已有旧包时，在仓库根目录先运行 `docker compose -f compose.demo.yml down`，确认目录只放本地生成内容，然后在生成命令末尾加 `--force`，再启动。此操作保留 SQLite 卷。
+4. Chrome 普通窗口作为 A，Edge 普通窗口或 Chrome 无痕窗口作为 B。两个普通 Chrome 标签页会共享账号。两边都打开 <http://127.0.0.1:8080>。请保持同一地址；前后端端口 8080 和 8000 只绑定本机回环。
 
-   两种情况下都执行一次代码存在性校验；第一条命令必须成功，第二条输出当前提交：
+## 注册和碰面
 
-   ```powershell
-   git ls-files --error-unmatch backend/src/twoworlds/demo_content.py
-   git log --oneline -1
-   ```
+1. 两边分别点“立即注册”，填写不同的测试邮箱，例如 `station@example.com` 和 `train@example.com`、各自的显示名称和密码，再点“发送验证码”。
+2. 在项目目录的 PowerShell 执行 `docker compose -f compose.demo.yml logs -f backend`。找到与自己的邮箱、`purpose=register` 匹配的最新六位数，填回网页，点“注册并登录”。本地 Demo 将验证码打印在这里。Ctrl+C 结束查看日志，游戏继续运行。请勿分享日志、邀请链接或密码。
+3. A 点“创建新房间”，复制页面生成的邀请链接。B 在已注册的独立浏览器打开它，从“进入我的房间”点“确认以当前身份加入 · 角色 B”。A 点“刷新成员状态”，两边应显示“双方已就位”。
+4. A 先点“进入剧本书架”，在《末班星轨》**内容版本 1.2.0** 的卡片点“开始这段故事”。B 再进书架（已经打开就点“刷新书架”），点“继续原存档”。双方游戏页应分别显示角色 A/B、内容 1.2.0、进度 0。每个房间同一剧本只有一个版本；想玩另一个版本，用同一对账号新建房间。1.0.0 仍可按原玩法到结局。
 
-   如果 `git ls-files` 报错，说明当前分支不包含 PR #59 的 Demo 实现，**不要继续执行试玩步骤**；未合并时切到 `codex/t17-2-3-1-local-playable-demo`，已合并时切到 `codex/bootstrap` 并重新拉取。
+## 从回声走到导轨
 
-## 2. 生成本地合成试玩内容
+“我能做什么”中的下拉框会保留英文参数，选择后还要点“确认”。两人轮流操作，等两边的进度更新，再进行下一步。以下为从新档开始、不试错的路径。
 
-内容生成需要 Python 3.12 与 uv（只生成一次；以后代码未变可跳过）。在项目根目录：
+| 顺序 | 谁在哪里做什么 | 两人如何确认 |
+| --- | --- | --- |
+| 1–2 | A、B 各自点“确认 检查物件”。A 看站台检修记录，B 看列车功率板。 | 在各自“我的私人线索”里读到自己的记录，口头交流需要调整的设备。 |
+| 3 | A 在“调整回声闸”选 `position=east` 并确认。 | A 的“把回声送出去”出现可操作的挡片。 |
+| 4 | B 在“分配设备能源”选 `sonar=true`、`engine=false`、`lamp=false` 并确认。 | 声呐有供电，B 能观察挡片调整前后的轮廓。 |
+| 5–6 | A 点“朝候车厅展开”；B 看到“轨道窄峰”后点“采集回声轮廓”。 | 两边出现“轨道回声已复核”。刷新仍能看到。 |
+| 7–8 | A 根据自己的维修图点“主桥标钉”。B 在“断轨定位”点“开启测量批次”。 | B 看到当前批次标识；A 能看见进度，但看不到 B 的候选轨段。 |
+| 9–10 | B 先点“近端锚点”，再点“桥侧锚点”。 | B 分别看到近端、远端候选，两份只在一处重合。也可先近测，等 A 首次标记再远测。 |
+| 11–12 | B 点“复核双参照”，成功后点“发布施工位置”。 | 双方此时才看见“施工位置 · bridge_2”。 |
+| 13 | A 点“安装已发布导轨”。 | 两边显示 `boarding` 和“导轨已安装，回声闸已锁定”。到这里本次试玩结束，可返回书架。 |
 
-```powershell
-uv sync --project backend --locked
-uv run --project backend --locked python -m twoworlds.demo_content .local-demo-content
-```
+## 试错和恢复
 
-预期输出：
+- A 点“候车窗反光点”或 B 点“近端反光”，页面会说明失败原因，进度不变。直接改用适合的标钉或取景。
+- B 未取近测，或 A 尚未标记时，B 没有远测按钮。近测已保存时，等 A 首次标记即可继续。
+- B 选“远端边缘”可能在复核时发现没有交集。“重开测量批次”后核对新批次标识，重新取近、远样本。同代 A 标记保留。
+- 尚未发布时，改闸位再改回会清除临时批次和标记。恢复东闸、正确挡片和供电，再标记、开批即可。S02 复核和已发布的施工位置保留。
+- 已收到成功反馈后，两边可分别按 F5。重启测试用 `docker compose -f compose.demo.yml restart backend`。等连接恢复，核对双方场景、进度和自己的线索。若仍未同步，点“重新读取 / 获取搭档进度”。结果未知时，先在原页面核对原请求，特别是标记和复核等结构化操作；刷新会失去本页尚未确认的请求编号。
+- 如打不开网页，检查 Docker Desktop、当前目录、`docker compose -f compose.demo.yml ps` 和端口占用。书架没有 1.2.0 时先核对生成器输出，再确认是否在已绑定旧版的房间。遇到隐私串号、存档丢失或持续不同步时暂停，并填写[试玩记录表](starline-s03-playtest-checklist.md)。
 
-```text
-Local demo content ready: ...\.local-demo-content
-LOCAL DEMO ONLY - SYNTHETIC TEST-ONLY - NOT FORMAL PUBLICATION
-  lighthouse 1.0.0: 28 synthetic assets
-  starline 1.0.0: 25 synthetic assets
-```
+## 停止与清理
 
-该目录已被 `.gitignore` 排除，**不要提交到 Git**。生成器读取真实剧本规则，生成合成 PNG/WAV、SHA-256、test-only 审核记录与完整性清单；不会修改正式剧本 JSON 或正式发布注册表。
-
-需要重新生成时：
-
-```powershell
-uv run --project backend --locked python -m twoworlds.demo_content .local-demo-content --force
-```
-
-`--force` 只替换带本生成器完整性标记的目录；不会删除普通用户目录。
-
-## 3. 启动 TwoWorlds
-
-在项目根目录：
-
-```powershell
-docker compose -f compose.demo.yml up -d --build
-docker compose -f compose.demo.yml ps
-```
-
-首次构建需要下载基础镜像并安装依赖，可能数分钟。启动后：
-
-- 游戏页面：<http://127.0.0.1:8080>
-- 后端 API（经前端同源 `/api` 代理）：<http://127.0.0.1:8080/api/scripts>
-- 直接后端端口（仅排障）：<http://127.0.0.1:8000/api/scripts>
-
-两个端口都只绑定回环地址，局域网其他设备不能直接访问。Demo 前端通过同源 `/api` 代理访问后端，避免 `localhost` 与 `127.0.0.1` 跨站导致会话 Cookie 无法发送。
-
-## 4. 注册两名玩家
-
-使用两个独立浏览器配置（例如 Chrome 普通窗口 + Edge 窗口，或 Chrome 普通 + 无痕窗口）。**不要在同一窗口切换账号**，以保证 Cookie/存储独立。
-
-### 玩家 A（Chrome）
-
-1. 打开 <http://127.0.0.1:8080>。
-2. 切换到“注册”，输入邮箱、密码、昵称，点击“发送验证码”。
-3. 在 PowerShell 查看本机控制台验证码：
-
-```powershell
-docker compose -f compose.demo.yml logs -f backend
-```
-
-找到 `[dev-email] to=你的邮箱 purpose=register code=123456`，输入验证码并完成注册。
-
-### 玩家 B（Edge 或无痕窗口）
-
-1. 打开同一个 <http://127.0.0.1:8080>。
-2. 用另一个邮箱重复注册。验证码同样在 backend 日志中。
-
-console 验证码只用于本机 Demo，不会发送真实邮件。
-
-## 5. 创建房间与邀请
-
-1. A 登录后点击“创建新房间”，进入房间页。
-2. 复制页面上的邀请链接（形如 `http://127.0.0.1:8080/pairs#invite=...`）。
-3. B 在独立浏览器打开该链接，登录后点击“确认以当前身份加入 · 角色 B”。
-4. 双方进入同一房间的“剧本书架”。
-
-## 6. 双人游戏
-
-1. 双方选择《跨时灯塔》或《末班星轨》并进入。
-2. A/B 角色由服务端分配；各自只看到自己的私有线索、设备与观察。
-3. 按页面行动卡操作设备、分享线索、观察搭档操作带来的因果变化。
-4. 双方提交行动后等待服务端确认；实时状态通过 WebSocket 同步。
-5. 结局需要双方投票一致；分歧后可改选。
-6. 完成后返回书架，选择另一个剧本验证互不干扰。
-7. 刷新页面或重新登录，继续原存档。
-
-如果页面提示连接中断，点击“重新连接”；服务端确认前不会改变世界。断线期间搭档仍可推进，恢复后读取权威进度。
-
-## 7. 服务重启与存档保留
-
-```powershell
-docker compose -f compose.demo.yml restart backend
-```
-
-SQLite 数据位于命名卷 `sqlite_data`，重启容器后账号、房间、剧本进度与回执仍保留。刷新页面重新连接即可。
-
-## 8. 停止服务与删除存档
-
-停止但**保留存档**：
-
-```powershell
-docker compose -f compose.demo.yml down
-```
-
-**警告：以下命令会永久删除本机演示账号、房间和全部存档：**
-
-```powershell
-docker compose -f compose.demo.yml down -v
-```
-
-只在明确要清空重玩时使用。删除后重新注册两个账号即可。
-
-## 9. 常见问题
-
-- **页面打不开**：确认 Docker Desktop 已启动、`docker compose ps` 两个服务均为 Up；确认访问 `127.0.0.1` 而不是局域网 IP。
-- **端口被占用**：关闭占用 8080/8000 的程序，或停止旧容器后再启动。
-- **提示发布目录无效**：先执行第 2 步生成 `.local-demo-content`，再启动 Compose。
-- **收不到验证码**：这是 console 模式；用 `docker compose logs -f backend` 查看，不需要真实邮箱。
-- **邀请链接打不开**：确认 B 使用同一地址 `127.0.0.1:8080`，并在登录后打开链接。
-- **隐私异常**：本 Demo 与正式环境使用相同的角色投影和权限规则；如发现越界请停止试玩并记录复现步骤。
-
-## 10. 边界声明
-
-- 只允许本机浏览器；未开放公网/局域网端口。
-- 合成占位素材不是正式美术/音频，不能对外发布。
-- demo AI 不调用外部 Provider；不需要 API Key。
-- SQLite 仅用于本地演示；不是生产 MongoDB 部署。
-- 不修改正式发布注册表，不满足正式 Playtest Participant 审批要求。
-- 阿里云、VPN、域名、ICP 备案、真实邮件与真实玩家数据均不属于本轮。
+在项目根目录运行 `docker compose -f compose.demo.yml down`，下次按相同目录和 Compose 文件启动即可恢复。若明确要永久删除本项目 Demo 的全部账号、房间和进度，使用 `docker compose -f compose.demo.yml down -v`。这是清空试玩库，不是重启步骤。需要同时移除合成素材时，先核对当前目录及 `.local-demo-content/manifest.json` 的本地 Demo 标记，再执行 `Remove-Item -LiteralPath .local-demo-content -Recurse -Force`。关闭无痕窗口，或在浏览器设置中清除此本机地址的站点数据。

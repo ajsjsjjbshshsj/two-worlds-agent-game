@@ -21,6 +21,7 @@ const phases: Record<StarlineSurvey['phase'], string> = {
       <p>{{ phases[survey.phase] }}</p>
       <p v-if="survey.segment">施工位置 · {{ survey.segment }}</p>
       <p v-else-if="!survey.ready">等待回声复核与当前勘测条件。请核对东闸、挡片、声呐和引擎。</p>
+      <p v-if="survey.phase === 'installed'">本次 S03 试玩到此结束，可返回书架继续此存档。</p>
       <p v-if="survey.phase === 'collecting'">
         近测{{ survey.near_done ? '已完成' : '待完成' }} · 站台参照{{
           survey.reference_set ? '可用' : '待设置'
@@ -63,6 +64,11 @@ const phases: Record<StarlineSurvey['phase'], string> = {
     </template>
 
     <template v-else>
+      <p v-if="survey.batch_id">当前测量批次 · {{ survey.batch_id.slice(0, 8) }}</p>
+      <p v-if="survey.phase === 'collecting' && survey.near_done && !survey.reference_set">
+        近测已保存。请站台端标记桥侧参照，再取远测。
+      </p>
+      <p v-if="survey.batch_id">重开会清除本批读数，需要重新采样。</p>
       <p v-if="survey.near">近端候选 · {{ survey.near.segments.join('、') }}</p>
       <p v-if="survey.far">远端候选 · {{ survey.far.segments.join('、') }}</p>
       <div class="survey-controls">

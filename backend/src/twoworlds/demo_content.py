@@ -13,6 +13,7 @@ import hashlib
 from io import BytesIO
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -30,7 +31,7 @@ from twoworlds.content.publication import (
 
 MANIFEST = "manifest.json"
 MARKER = "LOCAL DEMO ONLY - SYNTHETIC TEST-ONLY - NOT FORMAL PUBLICATION"
-STORIES = (("lighthouse", "1.0.0"), ("starline", "1.0.0"))
+STORIES = (("lighthouse", "1.0.0"), ("starline", "1.0.0"), ("starline", "1.2.0"))
 
 
 class DemoContentError(ValueError):
@@ -165,7 +166,7 @@ def generate_demo_content(root: Path, *, force: bool = False) -> dict:
             stories.append(dict(id=identifier, version=version, media=len(approvals)))
 
         files = {
-            str(path.relative_to(workspace)): _sha(path)
+            path.relative_to(workspace).as_posix(): _sha(path)
             for path in sorted(workspace.rglob("*"))
             if path.is_file()
         }
@@ -183,6 +184,13 @@ def generate_demo_content(root: Path, *, force: bool = False) -> dict:
         verify_demo_content(workspace)
         if root.exists():
             raise DemoContentError("Demo content root appeared during generation")
+        # The Demo runtime reads the bind mount as UID 10001. Only the
+        # generated synthetic releases need to be readable across that boundary.
+        if os.name == "posix":
+            workspace.chmod(0o711)
+            releases.chmod(0o755)
+            for path in releases.rglob("*"):
+                path.chmod(0o755 if path.is_dir() else 0o644)
         workspace.rename(root)
         return manifest
     finally:
@@ -202,7 +210,7 @@ def verify_demo_content(root: Path) -> dict:
                 raise ValueError
         store = PublicationStore(root / "releases")
         catalog = store.catalog()
-        if {item.id for item in catalog} != {item[0] for item in STORIES}:
+        if {(item.id, item.content_version) for item in catalog} != set(STORIES):
             raise ValueError
         return manifest
     except (OSError, ValueError, KeyError, TypeError):

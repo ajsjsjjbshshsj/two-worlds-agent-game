@@ -19,8 +19,8 @@ watch(
   { immediate: true },
 )
 onBeforeUnmount(() => library.reset())
-async function open(id: string) {
-  const saveId = await library.open(id)
+async function open(id: string, version?: string) {
+  const saveId = await library.open(id, version)
   if (saveId) void router.push('/saves/' + saveId)
 }
 </script>
@@ -93,7 +93,7 @@ async function open(id: string) {
               data-test="continue-save"
               class="primary"
               :disabled="library.busy"
-              @click="open(card.script.id)"
+              @click="open(card.script.id, card.script.content_version)"
             >
               {{ card.save.completed ? '查看完成存档' : '继续原存档' }}</button
             ><button
@@ -101,7 +101,7 @@ async function open(id: string) {
               data-test="start-save"
               class="primary"
               :disabled="library.busy || pair?.member_count !== 2"
-              @click="open(card.script.id)"
+              @click="open(card.script.id, card.script.content_version)"
             >
               {{ pair?.member_count === 2 ? '开始这段故事' : '等待搭档加入后开始' }}
             </button>

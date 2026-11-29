@@ -60,7 +60,20 @@ export const useLibraryStore = defineStore('library', () => {
         if (!previous || newerVersion(metadata.content_version, previous.content_version))
           latest.set(metadata.id, metadata)
       }
-      scripts.value = [...latest.values()].sort((a, b) => a.id.localeCompare(b.id))
+      // In local Demo, a new room can start either playable edition. Once a save
+      // exists, show one card pinned to that room’s version.
+      if (import.meta.env.VITE_DEMO_MODE === 'true') {
+        scripts.value = catalog.filter((metadata) => {
+          const save = progress.find((item) => item.script_id === metadata.id)
+          if (!save) return true
+          const pinned = catalog.find(
+            (item) => item.id === metadata.id && item.content_version === save.script_version,
+          )
+          return metadata === (pinned ?? latest.get(metadata.id))
+        })
+      } else {
+        scripts.value = [...latest.values()].sort((a, b) => a.id.localeCompare(b.id))
+      }
       saves.value = progress
     } catch (cause) {
       if (current === epoch) fail(cause)
@@ -68,11 +81,13 @@ export const useLibraryStore = defineStore('library', () => {
       if (current === epoch) loading.value = false
     }
   }
-  async function open(scriptId: string) {
+  async function open(scriptId: string, version?: string) {
     const id = pairId.value
     if (!identity.authenticated || !id || busy.value || loading.value) return null
     const old = saves.value.find((s) => s.script_id === scriptId),
-      metadata = scripts.value.find((s) => s.id === scriptId)
+      metadata = scripts.value.find(
+        (s) => s.id === scriptId && (!version || s.content_version === version),
+      )
     if (!old && pairs.pairs.find((p) => p.id === id)?.member_count !== 2) {
       fail(new ApiError(422, 'PAIR_NOT_READY', false))
       return null
