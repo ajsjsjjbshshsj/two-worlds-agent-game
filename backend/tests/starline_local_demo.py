@@ -8,16 +8,33 @@ import socket
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import monotonic, sleep
 
+import httpx
 from playwright.sync_api import expect, sync_playwright
 
 from tests.identity_support import PASSWORD, unique_email
-from tests.lighthouse_signal_browser import both_see, ready
+from tests.lighthouse_signal_browser import both_see
 from tests.restart_support import until
 from tests.starline_survey_browser import exercise_survey
 from twoworlds.demo_content import generate_demo_content
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def wait_ready(url, process=None):
+    deadline = monotonic() + 60
+    with httpx.Client(trust_env=False, timeout=5) as http:
+        while monotonic() < deadline:
+            if process and process.poll() is not None:
+                raise AssertionError(f"Demo process exited with {process.returncode}")
+            try:
+                if http.get(url).is_success:
+                    return
+            except (httpx.ConnectError, httpx.TimeoutException):
+                pass
+            sleep(0.25)
+    raise AssertionError("Local Demo did not become ready within 60 seconds")
 
 
 def register(page, ui, name, console):
@@ -112,7 +129,7 @@ def native():
 
         def backend():
             proc = start([sys.executable, "-m", "twoworlds.server"], env=env)
-            until(lambda: ready(api + "/api/scripts"))
+            wait_ready(api + "/api/scripts", proc)
             return proc
 
         first = backend()
@@ -129,7 +146,7 @@ def native():
             cwd=ROOT / "frontend",
             env=os.environ | dict(VITE_API_BASE_URL=api, VITE_DEMO_MODE="true"),
         )
-        until(lambda: ready(ui))
+        wait_ready(ui)
 
         def restart():
             first.terminate()
@@ -154,9 +171,9 @@ if __name__ == "__main__":
 
         def restart():
             subprocess.run([*compose, "restart", "backend"], check=True)
-            until(lambda: ready(ui + "/api/scripts"))
+            wait_ready(ui + "/api/scripts")
 
-        until(lambda: ready(ui + "/api/scripts"))
+        wait_ready(ui + "/api/scripts")
         play(
             ui,
             lambda: subprocess.check_output([*compose, "logs", "backend"]).decode(),
