@@ -21,7 +21,12 @@ from twoworlds.content.schema import (
 from .audio import operation_sounds
 from .engine import shareable_clue_ids, validate_state_and_script
 from .errors import DomainError
-from .mechanics import lighthouse_signal, lighthouse_tide, starline_echo
+from .mechanics import (
+    lighthouse_signal,
+    lighthouse_tide,
+    starline_echo,
+    starline_survey,
+)
 from .mechanics.common import conditions_met
 from .models import GameState
 from .persistence import DialogueTurn, Question, UTCDateTime
@@ -189,6 +194,49 @@ class TrainEchoView(ContentModel):
     samples: EchoSamples | None
 
 
+class SurveyOptionView(ContentModel):
+    key: Identifier
+    label: Text
+
+
+class StationMarkerView(SurveyOptionView):
+    detail: Text
+
+
+class SurveySampleView(ContentModel):
+    id: EvidenceId
+    aim: Identifier
+    segments: tuple[Bridge, ...]
+
+
+class SurveyProgressView(ContentModel):
+    phase: starline_survey.SurveyPhase
+    ready: StrictBool
+    commands: tuple[starline_survey.SurveyAction, ...]
+    reference_set: StrictBool
+    near_done: StrictBool
+    far_done: StrictBool
+    segment: Bridge | None
+
+
+class StationSurveyView(SurveyProgressView):
+    role: Literal["a"] = "a"
+    maintenance_map: Text | None
+    markers: tuple[StationMarkerView, ...]
+    selected_marker: Identifier | None
+
+
+class TrainSurveyView(SurveyProgressView):
+    role: Literal["b"] = "b"
+    batch_id: EvidenceId | None
+    reference_id: EvidenceId | None
+    near: SurveySampleView | None
+    far: SurveySampleView | None
+    verification_id: EvidenceId | None
+    near_options: tuple[SurveyOptionView, ...]
+    far_options: tuple[SurveyOptionView, ...]
+
+
 class PersonalView(ContentModel):
     clues: tuple[ClueView, ...]
     dialogue: tuple[DialogueView, ...] = ()
@@ -204,6 +252,9 @@ class PersonalView(ContentModel):
         default=None, exclude_if=lambda value: value is None
     )
     starline_echo: StationEchoView | TrainEchoView | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    starline_survey: StationSurveyView | TrainSurveyView | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     puzzle_evidence_history: tuple[PuzzleEvidenceHistoryView, ...] | None = Field(
@@ -245,6 +296,9 @@ class PersonalView(ContentModel):
 
 
 class ParameterView(ContentModel):
+    nullable: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     id: Identifier
     value_type: Literal["boolean", "integer", "string"]
     choices: tuple[Scalar, ...]
@@ -307,6 +361,7 @@ def _actions(
                     value_type=parameter.value_type,
                     choices=tuple(choice for choice in parameter.choices),
                     max_length=parameter.max_length,
+                    nullable=parameter.nullable,
                 )
                 for parameter in sorted(action.parameters, key=lambda item: item.id)
             ),
@@ -315,7 +370,7 @@ def _actions(
         if role in action.roles
         and not (script.lighthouse_l03 and action.kind in lighthouse_signal.COMMANDS)
         and not (script.lighthouse_tide and action.kind == "confirm_route")
-        and not (script.starline_s02 and action.kind in starline_echo.S03_ACTIONS)
+        and not (script.starline_s02 and action.kind in starline_survey.COMMANDS)
         and not (
             script.lighthouse_tide
             and action.kind == "repair_clock"
@@ -516,6 +571,66 @@ def _starline_echo(
     )
 
 
+def _starline_survey(
+    state: GameState, script: ScriptVersion, role: Role
+) -> StationSurveyView | TrainSurveyView | None:
+    content = script.starline_s03
+    if content is None:
+        return None
+    survey = state.puzzles.s03
+    commands = starline_survey.available_commands(state, script, role)
+    progress = dict(
+        phase=starline_survey.phase(survey),
+        ready=starline_survey.ready(state, script),
+        commands=commands,
+        reference_set=survey.reference is not None,
+        near_done=survey.near is not None,
+        far_done=survey.far is not None,
+        segment=survey.published.segment if survey.published else None,
+    )
+    if role == "a":
+        revealed = "a_station_log" in state.discovered_clues
+        return StationSurveyView(
+            **progress,
+            maintenance_map=content.maintenance_map if revealed else None,
+            markers=tuple(
+                StationMarkerView(
+                    key=marker.key, label=marker.label, detail=marker.detail
+                )
+                for marker in content.markers
+            )
+            if revealed
+            else (),
+            selected_marker=survey.reference.marker_key if survey.reference else None,
+        )
+    near, far = survey.near, survey.far
+    can_sample = "take_track_sample" in commands
+    return TrainSurveyView(
+        **progress,
+        batch_id=survey.batch.id if survey.batch else None,
+        reference_id=survey.reference.id if survey.reference else None,
+        near=SurveySampleView(id=near.id, aim=near.aim, segments=near.segments)
+        if near
+        else None,
+        far=SurveySampleView(id=far.id, aim=far.aim, segments=far.segments)
+        if far
+        else None,
+        verification_id=survey.verification.id if survey.verification else None,
+        near_options=tuple(
+            SurveyOptionView(key=item.key, label=item.label)
+            for item in content.near_aims
+        )
+        if can_sample and near is None
+        else (),
+        far_options=tuple(
+            SurveyOptionView(key=item.key, label=item.label)
+            for item in content.far_aims
+        )
+        if can_sample and near and survey.reference
+        else (),
+    )
+
+
 def _puzzle_evidence(
     state: GameState, role: Role
 ) -> tuple[PuzzleEvidenceView, ...] | None:
@@ -661,6 +776,7 @@ def project_save(
             lighthouse_signal=_lighthouse_signal(state, script, role),
             lighthouse_tide=_lighthouse_tide(state, script, role),
             starline_echo=_starline_echo(state, script, role),
+            starline_survey=_starline_survey(state, script, role),
             puzzle_evidence=_puzzle_evidence(state, role),
             puzzle_evidence_history=_puzzle_evidence_history(state, role),
             clues=tuple(

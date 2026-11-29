@@ -246,13 +246,14 @@ jobs:
         run: cd frontend && npm run build
       - name: Dual-browser acceptance (real API, WS and storage)
         run: cd frontend && ../backend/.venv/bin/python e2e/t16_dual_browser.py
-      - name: Lighthouse L03/L05 and Starline S02 dual-browser flows
+      - name: Lighthouse L03/L05 and Starline S02/S03 dual-browser flows
         if: matrix.storage == 'sqlite'
         working-directory: backend
         run: |
           uv run --locked python -m tests.lighthouse_signal_browser
           uv run --locked python -m tests.lighthouse_tide_browser
           uv run --locked python -m tests.starline_echo_browser
+          uv run --locked python -m tests.starline_survey_browser
       - name: Backup and restore drill (official Database Tools)
         if: matrix.storage == 'mongo'
         run: |

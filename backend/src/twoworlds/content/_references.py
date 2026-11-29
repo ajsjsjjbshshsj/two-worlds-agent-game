@@ -136,6 +136,7 @@ def validate_references(script: "ScriptVersion") -> None:
                 # 参数取值必须是设备字段选项的子集，否则动作能写出声明外的值
                 if (
                     parameter.value_type != field.value_type
+                    or parameter.nullable
                     or not parameter.choices
                     or not set(parameter.choices) <= set(field.choices)
                 ):
@@ -164,6 +165,7 @@ def validate_references(script: "ScriptVersion") -> None:
                 # 投票参数必须是字符串枚举，且候选项来自结局 ID
                 if (
                     parameter.value_type != "string"
+                    or parameter.nullable
                     or not parameter.choices
                     or not set(parameter.choices) <= endings.keys()
                 ):

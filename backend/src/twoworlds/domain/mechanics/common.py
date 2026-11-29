@@ -51,6 +51,8 @@ def valid_parameters(definition: ActionDefinition, args: dict) -> bool:
         return False
     for parameter in definition.parameters:
         value = args[parameter.id]
+        if value is None and parameter.nullable:
+            continue
         expected = {"boolean": bool, "integer": int, "string": str}[
             parameter.value_type
         ]

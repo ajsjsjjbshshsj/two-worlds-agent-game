@@ -18,9 +18,12 @@ from pydantic import (
 from twoworlds.content.schema import (
     ContentModel,
     EchoSamples,
+    FarAim,
     Identifier,
+    NearAim,
     PositiveInt,
     Role,
+    TrackSegment,
     Version,
     classify_echo,
 )
@@ -31,7 +34,7 @@ Revision = Annotated[StrictInt, Field(ge=0)]
 Ordinal = Annotated[StrictInt, Field(ge=0, le=255)]
 Beat = Literal["short", "long"]
 TideWindow = Literal["early", "middle", "late"]
-Bridge = Literal["bridge_1", "bridge_2", "bridge_3"]
+Bridge = TrackSegment
 
 
 def _uuid_input(value: object) -> object:
@@ -241,7 +244,7 @@ class NearSample(Evidence):
     role: Literal["b"] = "b"
     survey_rev: Revision
     batch_id: EvidenceId
-    aim: Literal["near_anchor", "near_glare"]
+    aim: NearAim
     segments: Annotated[tuple[Bridge, ...], Field(min_length=1, max_length=3)]
 
     @property
@@ -255,7 +258,7 @@ class FarSample(Evidence):
     survey_rev: Revision
     batch_id: EvidenceId
     reference_id: EvidenceId
-    aim: Literal["bridge_anchor", "far_edge"]
+    aim: FarAim
     segments: Annotated[tuple[Bridge, ...], Field(min_length=1, max_length=3)]
 
     @property
@@ -878,6 +881,11 @@ class SurveyState(PuzzleState):
         ):
             raise ValueError("installation requires an earlier publication")
         return self
+
+    def replace_batch(self) -> Self:
+        return self._invalidate(
+            ("batch", "near", "far", "verification"), reason="replaced"
+        )
 
     def change_survey_config(self) -> Self:
         return self._invalidate(

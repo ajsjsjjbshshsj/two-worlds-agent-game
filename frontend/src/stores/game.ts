@@ -20,6 +20,7 @@ import {
   type EchoCommand,
   type GameSnapshot,
   type SignalCommand,
+  type SurveyCommand,
   type TideCommand,
 } from '../types/game'
 
@@ -292,6 +293,16 @@ export const useGameStore = defineStore('game', () => {
               ECHO_PROFILE_UNREADABLE: '回波不可读。请核对声呐和引擎，并与搭档检查回声通道。',
               ECHO_PROFILE_REFLECTION: '宽散反射掩盖了轨道回声，请让搭档调整反射条件后重试。',
               ECHO_PROFILE_ALREADY_VERIFIED: '轨道回声已复核，原记录已保存在存档中。',
+              TRACK_SURVEY_NOT_READY: '请先复核回声，再确认当前东闸、挡片与勘测供电。',
+              TRACK_REFERENCE_UNSUITABLE: '该标记不适合作参照，请查看站台维修图后重选。',
+              TRACK_SAMPLE_UNREADABLE: '近端反光使读数不可用，请换取景。',
+              TRACK_NEAR_REQUIRED: '请先在当前批次完成近端测量。',
+              TRACK_REFERENCE_REQUIRED: '请站台端设置参照标记，再取远端读数。',
+              TRACK_NO_OVERLAP: '两份测量没有交集，请重开批次并核对取景。',
+              TRACK_OVERLAP_AMBIGUOUS: '两份测量有多个共同候选，请与搭档核对标记后重测。',
+              TRACK_POSITION_UNCONFIRMED: '当前交集无法确认真实断轨，请与搭档核对标记后重测。',
+              TRACK_NOT_SCANNED: '请等待列车端正式发布施工位置。',
+              PUZZLE_COMPLETE: '该步骤已完成。',
               ECHO_REPLY_WRONG: '回信节拍不匹配，请核对后重试。',
               ECHO_STAGE_MISMATCH: '当前挑战尚未到达此阶段，请核对双方进度。',
               EVIDENCE_STALE: '当前证据已失效，请读取最新进度。',
@@ -400,13 +411,62 @@ export const useGameStore = defineStore('game', () => {
     if (echo?.role === 'b' && kind === 'capture_echo_profile' && echo.commands.includes(kind))
       return submitAction(kind, {}, kind)
   }
+  function submitSurvey(kind: SurveyCommand, choice?: string | null) {
+    const survey = snapshot.value?.personal.starline_survey
+    if (!survey?.commands.includes(kind)) return
+    if (survey.role === 'a') {
+      if (
+        kind === 'mark_track_reference' &&
+        (choice === null || survey.markers.some((marker) => marker.key === choice))
+      )
+        return submitAction(kind, { marker_key: choice }, kind)
+      if (kind === 'install_rail' && survey.segment)
+        return submitAction(kind, { segment: survey.segment }, kind)
+      return
+    }
+    switch (kind) {
+      case 'start_track_survey':
+        return submitAction(kind, { replace_batch_id: survey.batch_id }, kind)
+      case 'take_track_sample': {
+        const near = survey.near_options.some((option) => option.key === choice)
+        const far = survey.far_options.some((option) => option.key === choice)
+        if (survey.batch_id && (near || far))
+          return submitAction(
+            kind,
+            {
+              survey_batch_id: survey.batch_id,
+              sample_type: near ? 'near' : 'far',
+              aim: choice,
+            },
+            kind,
+          )
+        break
+      }
+      case 'verify_track_samples':
+        if (survey.batch_id && survey.reference_id && survey.near && survey.far)
+          return submitAction(
+            kind,
+            {
+              survey_batch_id: survey.batch_id,
+              reference_id: survey.reference_id,
+              near_sample_id: survey.near.id,
+              far_sample_id: survey.far.id,
+            },
+            kind,
+          )
+        break
+      case 'scan_track':
+        if (survey.verification_id)
+          return submitAction(kind, { verification_id: survey.verification_id }, kind)
+    }
+  }
   function submit(actionId: string, args: Record<string, unknown>) {
     return submitAction(actionId, args)
   }
   async function submitAction(
     actionId: string,
     args: Record<string, unknown>,
-    puzzleKind?: SignalCommand | TideCommand | EchoCommand,
+    puzzleKind?: SignalCommand | TideCommand | EchoCommand | SurveyCommand,
   ) {
     const s = snapshot.value,
       account = identity.account
@@ -571,6 +631,7 @@ export const useGameStore = defineStore('game', () => {
     submitSignal,
     submitTide,
     submitEcho,
+    submitSurvey,
     retry,
     resubmit,
     discardPending,

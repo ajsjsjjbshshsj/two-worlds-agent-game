@@ -4,6 +4,7 @@ import SceneRenderer from '../src/components/game/SceneRenderer.vue'
 import ActionPanel from '../src/components/game/ActionPanel.vue'
 import TidePanel from '../src/components/game/TidePanel.vue'
 import StarlineEchoPanel from '../src/components/game/StarlineEchoPanel.vue'
+import StarlineSurveyPanel from '../src/components/game/StarlineSurveyPanel.vue'
 import { parseGame } from '../src/types/game'
 import { protectedImage } from '../src/services/media'
 import { game } from './game-fixture'
@@ -324,4 +325,128 @@ it('rejects partner echo fields, forged commands and malformed samples', () => {
   expect(() => echoSnapshot('b', { ...echoTrain, position: 'stowed' })).toThrow()
   expect(() => echoSnapshot('b', { ...echoTrain, commands: ['set_echo_baffle'] })).toThrow()
   expect(() => echoSnapshot('b', { ...echoTrain, samples: [999] })).toThrow()
+})
+
+const surveyStation = {
+  role: 'a',
+  phase: 'collecting',
+  ready: true,
+  commands: ['mark_track_reference'],
+  reference_set: true,
+  near_done: true,
+  far_done: false,
+  segment: null,
+  maintenance_map: '本人维修图',
+  markers: [{ key: 'private_pin', label: '本人标钉', detail: '本人现场观察' }],
+  selected_marker: 'private_pin',
+}
+const testBatchId = 'a90a2b7f-f8fd-5400-b5fc-17dd1c8a4a12'
+const testNearId = '95e35616-b67d-5f05-bbc7-5a9483a45199'
+const surveyTrain = {
+  role: 'b',
+  phase: 'collecting',
+  ready: true,
+  commands: ['start_track_survey', 'take_track_sample'],
+  reference_set: false,
+  near_done: true,
+  far_done: false,
+  segment: null,
+  batch_id: testBatchId,
+  reference_id: null,
+  verification_id: null,
+  near: { id: testNearId, aim: 'near_anchor', segments: ['bridge_1', 'bridge_2'] },
+  far: null,
+  near_options: [],
+  far_options: [],
+}
+
+function surveySnapshot(role: 'a' | 'b', starline_survey: Record<string, unknown>) {
+  const base = game()
+  return parseGame({ ...base, role, personal: { ...base.personal, starline_survey } }).personal
+    .starline_survey!
+}
+
+it('emits explicit null for A revocation and renders only published work position', async () => {
+  const panel = mount(StarlineSurveyPanel, {
+    props: { survey: surveySnapshot('a', surveyStation), disabled: false },
+  })
+  expect(panel.text()).toContain('本人维修图')
+  expect(panel.findAll('button')[0]!.attributes('aria-pressed')).toBe('true')
+  expect(panel.text()).not.toContain('近端候选')
+  await panel.findAll('button')[1]!.trigger('click')
+  expect(panel.emitted('command')).toEqual([['mark_track_reference', null]])
+  await panel.setProps({
+    survey: surveySnapshot('a', {
+      ...surveyStation,
+      phase: 'published',
+      commands: ['install_rail'],
+      selected_marker: null,
+      near_done: false,
+      reference_set: false,
+      segment: 'bridge_2',
+    }),
+  })
+  expect(panel.text()).toContain('施工位置 · bridge_2')
+  expect(panel.get('button').text()).toBe('安装已发布导轨')
+  panel.unmount()
+})
+
+it('clears B candidate reads and actions when a newer snapshot invalidates the batch', async () => {
+  const panel = mount(StarlineSurveyPanel, {
+    props: { survey: surveySnapshot('b', surveyTrain), disabled: false },
+  })
+  expect(panel.text()).toContain('近端候选 · bridge_1、bridge_2')
+  expect(panel.text()).not.toContain('本人维修图')
+  expect(panel.get('button').text()).toBe('重开测量批次')
+  await panel.setProps({
+    survey: surveySnapshot('b', {
+      ...surveyTrain,
+      phase: 'no_batch',
+      ready: false,
+      near_done: false,
+      commands: [],
+      batch_id: null,
+      near: null,
+    }),
+  })
+  expect(panel.text()).not.toContain('近端候选')
+  expect(panel.text()).toContain('等待回声复核与当前勘测条件')
+  expect(panel.find('button').exists()).toBe(false)
+  panel.unmount()
+})
+
+it('rejects hidden survey fields, wrong-role commands and premature public segments', () => {
+  expect(() => surveySnapshot('a', { ...surveyStation, near: surveyTrain.near })).toThrow()
+  expect(() => surveySnapshot('b', { ...surveyTrain, selected_marker: 'private_pin' })).toThrow()
+  expect(() =>
+    surveySnapshot('b', { ...surveyTrain, commands: ['mark_track_reference'] }),
+  ).toThrow()
+  expect(() => surveySnapshot('a', { ...surveyStation, segment: 'bridge_2' })).toThrow()
+})
+
+it('submits null only for a nullable declared parameter', async () => {
+  const w = mount(ActionPanel, {
+    props: {
+      actions: [
+        {
+          id: 'choose',
+          kind: 'choose',
+          parameters: [
+            {
+              id: 'value',
+              value_type: 'string',
+              choices: ['marker'],
+              max_length: null,
+              nullable: true,
+            },
+          ],
+        },
+      ],
+      disabled: false,
+    },
+  })
+  await w.get('select').setValue('-1')
+  await w.get('form').trigger('submit')
+  expect(w.emitted('command')).toEqual([['choose', { value: null }]])
+  w.unmount()
 })

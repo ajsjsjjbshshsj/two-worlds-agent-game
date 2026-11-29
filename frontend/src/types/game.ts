@@ -1,11 +1,13 @@
 import { isRecord } from '../services/http'
 import { date, identifier, invalidResponse, list, parseEntry, type SaveEntry } from './resources'
 export type Scalar = string | number | boolean
+export type ParameterValue = Scalar | null
 export interface Parameter {
   id: string
   value_type: 'boolean' | 'integer' | 'string'
   choices: Scalar[]
   max_length: number | null
+  nullable?: true
 }
 export interface Action {
   id: string
@@ -91,6 +93,63 @@ export type StarlineEcho =
       samples: number[] | null
     }
 
+const surveyPhases = [
+  'no_batch',
+  'collecting',
+  'ready_to_verify',
+  'verified',
+  'published',
+  'installed',
+] as const
+const surveyRoles = {
+  mark_track_reference: 'a',
+  start_track_survey: 'b',
+  take_track_sample: 'b',
+  verify_track_samples: 'b',
+  scan_track: 'b',
+  install_rail: 'a',
+} as const
+export type SurveyCommand = keyof typeof surveyRoles
+const bridges = ['bridge_1', 'bridge_2', 'bridge_3'] as const
+type Bridge = (typeof bridges)[number]
+interface SurveyOption {
+  key: string
+  label: string
+}
+interface SurveySample {
+  id: string
+  aim: string
+  segments: Bridge[]
+}
+interface SurveyProgress {
+  phase: (typeof surveyPhases)[number]
+  ready: boolean
+  commands: SurveyCommand[]
+  reference_set: boolean
+  near_done: boolean
+  far_done: boolean
+  segment: Bridge | null
+}
+export type StarlineSurvey = SurveyProgress &
+  (
+    | {
+        role: 'a'
+        maintenance_map: string | null
+        markers: (SurveyOption & { detail: string })[]
+        selected_marker: string | null
+      }
+    | {
+        role: 'b'
+        batch_id: string | null
+        reference_id: string | null
+        near: SurveySample | null
+        far: SurveySample | null
+        verification_id: string | null
+        near_options: SurveyOption[]
+        far_options: SurveyOption[]
+      }
+  )
+
 export interface LighthouseSignal {
   phase: (typeof signalPhases)[number]
   contrast_confirmed: boolean
@@ -132,6 +191,7 @@ export interface GameSnapshot extends SaveEntry {
     lighthouse_signal?: LighthouseSignal
     lighthouse_tide?: LighthouseTide
     starline_echo?: StarlineEcho
+    starline_survey?: StarlineSurvey
   }
   available_actions: Action[]
   presentation: {
@@ -174,7 +234,8 @@ function media(v: unknown): ImageRef {
     transcript: nullableText(r.transcript),
   }
 }
-export function validParameter(p: Parameter, v: unknown): v is Scalar {
+export function validParameter(p: Parameter, v: unknown): v is ParameterValue {
+  if (v === null) return p.nullable === true
   return (
     (p.value_type === 'boolean'
       ? typeof v === 'boolean'
@@ -320,6 +381,94 @@ function parseStarlineEcho(value: unknown, role: SaveEntry['role']): StarlineEch
   }
 }
 
+function parseStarlineSurvey(value: unknown, role: SaveEntry['role']): StarlineSurvey {
+  const data = object(value)
+  const phase = surveyPhases.find((candidate) => candidate === data.phase)
+  const commands = list(data.commands, (value) => {
+    const command = (Object.keys(surveyRoles) as SurveyCommand[]).find((key) => key === value)
+    return command && surveyRoles[command] === role ? command : invalidResponse()
+  })
+  const bridge = (candidate: unknown): Bridge =>
+    bridges.find((bridge) => bridge === candidate) ?? invalidResponse()
+  const segment = data.segment === null ? null : bridge(data.segment)
+  if (
+    !phase ||
+    data.role !== role ||
+    typeof data.ready !== 'boolean' ||
+    typeof data.reference_set !== 'boolean' ||
+    typeof data.near_done !== 'boolean' ||
+    typeof data.far_done !== 'boolean' ||
+    Boolean(segment) !== (phase === 'published' || phase === 'installed')
+  )
+    return invalidResponse()
+  const progress: SurveyProgress = {
+    phase,
+    commands,
+    ready: data.ready,
+    reference_set: data.reference_set,
+    near_done: data.near_done,
+    far_done: data.far_done,
+    segment,
+  }
+  function option(item: unknown): SurveyOption {
+    const result = object(item)
+    return { key: identifier(result.key), label: text(result.label) }
+  }
+  if (role === 'a') {
+    if (
+      [
+        'batch_id',
+        'reference_id',
+        'near',
+        'far',
+        'verification_id',
+        'near_options',
+        'far_options',
+      ].some((key) => key in data)
+    )
+      return invalidResponse()
+    return {
+      ...progress,
+      role,
+      maintenance_map: nullableText(data.maintenance_map),
+      markers: list(data.markers, (item) => ({
+        ...option(item),
+        detail: text(object(item).detail),
+      })),
+      selected_marker: data.selected_marker === null ? null : identifier(data.selected_marker),
+    }
+  }
+  if (['maintenance_map', 'markers', 'selected_marker'].some((key) => key in data))
+    return invalidResponse()
+  function reference(value: unknown): string | null {
+    if (value === null) return null
+    return typeof value === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)
+      ? value
+      : invalidResponse()
+  }
+  function sample(value: unknown): SurveySample | null {
+    if (value === null) return null
+    const sample = object(value)
+    const id = reference(sample.id)
+    const segments = list(sample.segments, bridge)
+    if (!id || !segments.length || new Set(segments).size !== segments.length)
+      return invalidResponse()
+    return { id, aim: identifier(sample.aim), segments }
+  }
+  return {
+    ...progress,
+    role,
+    batch_id: reference(data.batch_id),
+    reference_id: reference(data.reference_id),
+    near: sample(data.near),
+    far: sample(data.far),
+    verification_id: reference(data.verification_id),
+    near_options: list(data.near_options, option),
+    far_options: list(data.far_options, option),
+  }
+}
+
 export function parseGame(v: unknown): GameSnapshot {
   const r = object(v),
     entry = parseEntry(r),
@@ -349,13 +498,17 @@ export function parseGame(v: unknown): GameSnapshot {
       kind: identifier(a.kind),
       parameters: list(a.parameters, (x) => {
         const p = object(x)
-        if (!['boolean', 'integer', 'string'].includes(String(p.value_type)))
+        if (
+          !['boolean', 'integer', 'string'].includes(String(p.value_type)) ||
+          (p.nullable !== undefined && p.nullable !== true)
+        )
           return invalidResponse()
         const parameter: Parameter = {
           id: identifier(p.id),
           value_type: p.value_type as Parameter['value_type'],
           choices: list(p.choices, scalar),
           max_length: p.max_length === null ? null : integer(p.max_length, 1),
+          ...(p.nullable ? { nullable: true as const } : {}),
         }
         if (parameter.choices.some((c) => !validParameter(parameter, c))) return invalidResponse()
         return parameter
@@ -445,6 +598,9 @@ export function parseGame(v: unknown): GameSnapshot {
         : {}),
       ...(personal.starline_echo !== undefined
         ? { starline_echo: parseStarlineEcho(personal.starline_echo, entry.role) }
+        : {}),
+      ...(personal.starline_survey !== undefined
+        ? { starline_survey: parseStarlineSurvey(personal.starline_survey, entry.role) }
         : {}),
       observations: list(personal.observations, (x) => {
         const o = object(x)

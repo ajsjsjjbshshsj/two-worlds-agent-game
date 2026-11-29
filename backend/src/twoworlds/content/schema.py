@@ -173,6 +173,9 @@ class ParameterDefinition(ContentModel):
     value_type: Literal["boolean", "integer", "string"]
     choices: tuple[Scalar, ...] = ()
     max_length: PositiveInt | None = None
+    nullable: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def check_choices(self) -> Self:
@@ -202,6 +205,7 @@ class DeviceField(ParameterDefinition):
 
     choices: Annotated[tuple[Scalar, ...], Field(min_length=1)]
     initial_value: Scalar
+    nullable: None = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
     def check_initial_value(self) -> Self:
@@ -276,6 +280,16 @@ Effect = Annotated[
 ]
 
 
+SURVEY_EVIDENCE_ACTIONS = frozenset(
+    (
+        "mark_track_reference",
+        "start_track_survey",
+        "take_track_sample",
+        "verify_track_samples",
+    )
+)
+
+
 class ActionDefinition(ContentModel):
     """一个动作：谁、在哪个场景、带什么参数、满足什么前置、产生什么效果。"""
 
@@ -286,12 +300,14 @@ class ActionDefinition(ContentModel):
     scene_ids: Annotated[tuple[Identifier, ...], Field(min_length=1)]
     parameters: tuple[ParameterDefinition, ...] = ()
     preconditions: tuple[Condition, ...] = ()
-    # 效果和错误码都至少一条：没有效果的动作没有意义，没有错误码则失败时无从解释
-    effects: Annotated[tuple[Effect, ...], Field(min_length=1)]
+    # Dedicated survey rules create typed evidence outside the generic effects.
+    effects: tuple[Effect, ...]
     error_codes: Annotated[tuple[ErrorCode, ...], Field(min_length=1)]
 
     @model_validator(mode="after")
     def reject_duplicates(self) -> Self:
+        if not self.effects and self.kind not in SURVEY_EVIDENCE_ACTIONS:
+            raise ValueError("actions require at least one effect")
         # 三个"集合语义"的字段不允许重复：重复角色/场景/错误码没有意义
         for name in ("roles", "scene_ids", "error_codes"):
             values = getattr(self, name)
@@ -530,6 +546,71 @@ class StarlineEchoDefinition(ContentModel):
         return self
 
 
+TrackSegment = Literal["bridge_1", "bridge_2", "bridge_3"]
+NearAim = Literal["near_anchor", "near_glare"]
+FarAim = Literal["bridge_anchor", "far_edge"]
+TrackSegments = Annotated[tuple[TrackSegment, ...], Field(max_length=3)]
+
+
+class SurveyMarkerDefinition(ContentModel):
+    key: Identifier
+    label: Text
+    detail: Text
+    # A physically usable reference yields an authored far-anchor reading.
+    anchor_segments: TrackSegments = ()
+
+    @model_validator(mode="after")
+    def check_unique_segments(self) -> Self:
+        if len(set(self.anchor_segments)) != len(self.anchor_segments):
+            raise ValueError("duplicate marker segment")
+        return self
+
+
+class NearAimDefinition(ContentModel):
+    key: NearAim
+    label: Text
+    segments: TrackSegments
+
+
+class FarAimDefinition(ContentModel):
+    key: FarAim
+    label: Text
+
+
+class StarlineSurveyDefinition(ContentModel):
+    maintenance_map: Text
+    markers: Annotated[
+        tuple[SurveyMarkerDefinition, ...], Field(min_length=2, max_length=8)
+    ]
+    near_aims: tuple[NearAimDefinition, NearAimDefinition]
+    far_aims: tuple[FarAimDefinition, FarAimDefinition]
+    far_edge_segments: TrackSegments
+    break_segment: Literal["bridge_2"]
+
+    @model_validator(mode="after")
+    def check_measurement_paths(self) -> Self:
+        near = {option.key: set(option.segments) for option in self.near_aims}
+        if (
+            len({marker.key for marker in self.markers}) != len(self.markers)
+            or near != {"near_anchor": {"bridge_1", "bridge_2"}, "near_glare": set()}
+            or any(
+                len(set(option.segments)) != len(option.segments)
+                for option in self.near_aims
+            )
+            or {option.key for option in self.far_aims} != {"bridge_anchor", "far_edge"}
+            or self.far_edge_segments != ("bridge_3",)
+            or not any(not marker.anchor_segments for marker in self.markers)
+            or not any(
+                set(marker.anchor_segments) == {self.break_segment, "bridge_3"}
+                for marker in self.markers
+            )
+        ):
+            raise ValueError(
+                "survey content needs distinct choices and a reachable two-sample bridge_2 path"
+            )
+        return self
+
+
 class ScriptVersion(ContentModel):
     """一个不可变的剧本版本：所有声明在此汇总，引用完整性最后统一校验。"""
 
@@ -544,6 +625,9 @@ class ScriptVersion(ContentModel):
         default=None, exclude_if=lambda value: value is None
     )
     starline_s02: StarlineEchoDefinition | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    starline_s03: StarlineSurveyDefinition | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     initial_state: InitialState
@@ -588,6 +672,10 @@ class ScriptVersion(ContentModel):
         validate_references(self)
         if self.starline_s02 is not None:
             self.check_starline_echo()
+        if self.starline_s03 is not None:
+            self.check_starline_survey()
+        elif any(action.kind in SURVEY_EVIDENCE_ACTIONS for action in self.actions):
+            raise ValueError("survey evidence actions require S03 content")
         return self
 
     def check_starline_echo(self) -> None:
@@ -622,3 +710,92 @@ class ScriptVersion(ContentModel):
             raise ValueError(
                 "echo profiles must cover the baffle settings from an unverified start"
             )
+
+    def check_starline_survey(self) -> None:
+        survey = self.starline_s03
+        if self.starline_s02 is None:
+            raise ValueError("S03 requires S02 echo rules")
+
+        # Match the exact nullable and typed wire contract before content is loaded.
+        identifier = ("string", (), 36, None)
+        contract = {
+            "mark_track_reference": (
+                "a",
+                {
+                    "marker_key": (
+                        "string",
+                        tuple(m.key for m in survey.markers),
+                        None,
+                        True,
+                    )
+                },
+            ),
+            "start_track_survey": ("b", {"replace_batch_id": ("string", (), 36, True)}),
+            "take_track_sample": (
+                "b",
+                {
+                    "survey_batch_id": identifier,
+                    "sample_type": ("string", ("near", "far"), None, None),
+                    "aim": (
+                        "string",
+                        tuple(o.key for o in (*survey.near_aims, *survey.far_aims)),
+                        None,
+                        None,
+                    ),
+                },
+            ),
+            "verify_track_samples": (
+                "b",
+                dict.fromkeys(
+                    (
+                        "survey_batch_id",
+                        "reference_id",
+                        "near_sample_id",
+                        "far_sample_id",
+                    ),
+                    identifier,
+                ),
+            ),
+            "scan_track": ("b", {"verification_id": identifier}),
+            "install_rail": (
+                "a",
+                {"segment": ("string", (survey.break_segment,), None, None)},
+            ),
+        }
+        state_effects = {
+            "scan_track": (
+                SetFact(op="set_fact", fact_id="track_scanned", value=True),
+                SetFact(
+                    op="set_fact", fact_id="scanned_segment", value=survey.break_segment
+                ),
+            ),
+            "install_rail": (
+                SetFact(op="set_fact", fact_id="rail_installed", value=True),
+                EnterScene(op="enter_scene", scene_id="boarding"),
+            ),
+        }
+        seen = set()
+        for action in self.actions:
+            if action.kind not in contract:
+                continue
+            role, parameters = contract[action.kind]
+            actual = {
+                p.id: (p.value_type, p.choices, p.max_length, p.nullable)
+                for p in action.parameters
+            }
+            if (
+                action.kind in seen
+                or action.roles != (role,)
+                or action.scene_ids != ("survey",)
+                or actual != parameters
+                or (
+                    action.kind in SURVEY_EVIDENCE_ACTIONS
+                    and (action.effects or action.preconditions)
+                )
+                or tuple(effect for effect in action.effects if effect.op != "observe")
+                != state_effects.get(action.kind, ())
+            ):
+                raise ValueError("invalid S03 action definition")
+            seen.add(action.kind)
+        if seen != contract.keys():
+            raise ValueError("S03 requires all survey actions")

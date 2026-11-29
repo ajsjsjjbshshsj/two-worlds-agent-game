@@ -50,6 +50,7 @@ def serve(scenario, version, *, story="lighthouse"):
             signal_content=story == "lighthouse" and version == "1.1.0",
             tide_content=story == "lighthouse" and version == "1.2.0",
             starline_echo_content=story == "starline" and version == "1.1.0",
+            starline_survey_content=story == "starline" and version == "1.2.0",
         )
         with (
             server(root, env, api),
