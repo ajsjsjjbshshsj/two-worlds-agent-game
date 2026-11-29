@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { watch, inject, ref, onBeforeUnmount, onMounted, type Ref } from 'vue'
+import { defineAsyncComponent, watch, inject, ref, onBeforeUnmount, onMounted, type Ref } from 'vue'
 import { useRoute, RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import SpaceShell from '../components/SpaceShell.vue'
 import SceneRenderer from '../components/game/SceneRenderer.vue'
@@ -12,6 +12,10 @@ import StarlineEchoPanel from '../components/game/StarlineEchoPanel.vue'
 import StarlineSurveyPanel from '../components/game/StarlineSurveyPanel.vue'
 import { useGameStore } from '../stores/game'
 import { useIdentityStore } from '../stores/identity'
+const StationPreview =
+  import.meta.env.DEV || import.meta.env.VITE_STARLINE_3D === '1'
+    ? defineAsyncComponent(() => import('../3d/StationPreview.vue'))
+    : null
 const route = useRoute(),
   game = useGameStore(),
   identity = useIdentityStore()
@@ -131,6 +135,21 @@ function discardOriginal() {
           >返回书架 →</RouterLink
         >
       </section>
+      <StationPreview
+        v-if="
+          StationPreview && route.query.preview === '3d' && game.snapshot.script_id === 'starline'
+        "
+        :key="
+          [
+            identity.sessionGeneration,
+            game.snapshot.id,
+            game.snapshot.role,
+            game.snapshot.scene_id,
+          ].join('/')
+        "
+        :snapshot="game.snapshot"
+        @focus-device="focusDevice"
+      />
       <SceneRenderer
         id="game-scene"
         tabindex="-1"
