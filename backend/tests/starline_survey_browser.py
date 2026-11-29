@@ -1,10 +1,8 @@
 """Play Starline S02 and S03 with separate Chromium sessions and SQLite."""
 
-from time import monotonic
-
 from playwright.sync_api import expect
 
-from tests.lighthouse_signal_browser import game_pages, serve
+from tests.lighthouse_signal_browser import disconnect, game_pages, serve
 from tests.lighthouse_tide_browser import choose
 
 
@@ -93,14 +91,7 @@ def play(root, api, ui):
         old = connection.value
         both_see(21)
         time_origin = station.evaluate("performance.timeOrigin")
-        # Chromium can emit socketerror before close when network is disabled.
-        closed = []
-        old.on("close", lambda _: closed.append(True))
-        station.context.set_offline(True)
-        deadline = monotonic() + 8
-        while not closed and monotonic() < deadline:
-            station.wait_for_timeout(25)
-        assert closed and old.is_closed()
+        disconnect(station, old)
         press(b, "发布施工位置")
         expect(b.get_by_text("施工位置 · bridge_2")).to_be_visible()
         expect(a.get_by_text("施工位置 ·", exact=False)).to_have_count(0)

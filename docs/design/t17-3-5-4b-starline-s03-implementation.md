@@ -38,7 +38,7 @@
 | S03 领域与 API 专项 | `uv run --locked pytest -q tests/domain/test_starline_survey.py tests/api/test_starline_survey.py`。**42 项通过**（31 项领域、11 项 API）。覆盖双角色投影、真实 SQLite 与 MongoDB 的进程重启、发布响应丢失、原 UUID 回执、改标与远测竞争、改配置与发布竞争。 |
 | 后端全量 | `uv run --locked python -m pytest -ra --tb=short`。最终统计在 PR。 |
 | 仓储契约 | `uv run --locked pytest -q tests/storage/test_repository_contract.py`，分别指定 SQLite 和真实 MongoDB，各 44 项通过。 |
-| 双 Chromium | 安装前端锁定依赖后，在 `backend/` 执行 `uv run --locked python -m tests.starline_survey_browser`。本机可用 `CHROMIUM_PATH` 指定 Chromium。本机通过。A 使用 390px 视口，B 使用桌面视口。实测错测、无交集、换批、配置往返、断线时发布、WebSocket 自动重连及刷新后读到安装里程碑，共 23 条接受命令。使用 SQLite 与临时测试发布包，已纳入现有 CI 的 SQLite 角色验收作业。 |
+| 双 Chromium | 安装前端锁定依赖后，在 `backend/` 执行 `uv run --locked python -m tests.starline_survey_browser`。本机可用 `CHROMIUM_PATH` 指定 Chromium。本机通过。A 使用 390px 视口，B 使用桌面视口。实测错测、无交集、换批、配置往返、断线时发布、WebSocket 自动重连及刷新后读到安装里程碑，共 23 条接受命令。使用 SQLite 与临时测试发布包，已纳入现有 CI 的 SQLite 角色验收作业。首轮 CI 的既有 S02 脚本把断网时先到的 socketerror 当作等待失败。S02/S03 改用共用关闭事件监听，保留真实关闭和重新连接断言，两段本机重跑通过。 |
 | 前端和静态 | `npm run typecheck`、`npm run test:unit`、`npm run build`、`npm run format:check`，及 Ruff lint/format、离线锁检查和 `git diff --check` 通过。Vitest 共 483 项。 |
 
 1.2.0 尚待正式素材与发布审核。结构化命令的未确认 UUID 仍只保留在发起页面，已提交进度可刷新恢复。S05 对位机械锁、接近许可与发车留待独立任务。

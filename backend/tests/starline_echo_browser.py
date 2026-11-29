@@ -2,7 +2,7 @@
 
 from playwright.sync_api import expect
 
-from tests.lighthouse_signal_browser import game_pages, serve
+from tests.lighthouse_signal_browser import disconnect, game_pages, serve
 from tests.lighthouse_tide_browser import choose
 
 
@@ -51,9 +51,7 @@ def play(root, api, ui):
         old_socket = existing.value
         both_see(6)
         origin = station.evaluate("performance.timeOrigin")
-        with old_socket.expect_event("close"):
-            station.context.set_offline(True)
-        assert old_socket.is_closed()
+        disconnect(station, old_socket)
         sample.click()
         expect(train_panel.get_by_text("轨道回声已复核", exact=True)).to_be_visible()
         expect(station_panel.get_by_text("轨道回声已复核", exact=True)).to_have_count(0)
