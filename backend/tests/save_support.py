@@ -23,7 +23,12 @@ def make_publications(tmp_path):
     store = PublicationStore.initialize(tmp_path / "releases")
 
     def publish(
-        identifier="lighthouse", version="1.0.0", *, transform=None, media=None
+        identifier="lighthouse",
+        version="1.0.0",
+        *,
+        transform=None,
+        media=None,
+        source_version="1.0.0",
     ):
         # Catalog/unsupported-story tests also use explicitly test-only aliases.
         # Real story IDs always load their own authored definition, never a rename.
@@ -32,7 +37,8 @@ def make_publications(tmp_path):
         )
         document = json.loads(
             (
-                Path(loader.__file__).parent / f"scripts/{source_id}/1.0.0.json"
+                Path(loader.__file__).parent
+                / f"scripts/{source_id}/{source_version}.json"
             ).read_text(encoding="utf-8")
         )
         document["metadata"].update(id=identifier, content_version=version)

@@ -421,6 +421,9 @@ class ScriptVersion(ContentModel):
     puzzle_rules: Literal["p0_v1"] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    lighthouse_l03: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     initial_state: InitialState
     scenes: Annotated[tuple[SceneDefinition, ...], Field(min_length=1)]
     facts: tuple[FactDefinition, ...]
@@ -444,5 +447,9 @@ class ScriptVersion(ContentModel):
             raise ValueError(
                 "P0 puzzle rules require a new Lighthouse or Starline version"
             )
+        if self.lighthouse_l03 and (
+            self.metadata.id != "lighthouse" or self.puzzle_rules != "p0_v1"
+        ):
+            raise ValueError("L03 requires Lighthouse P0 rules")
         validate_references(self)
         return self

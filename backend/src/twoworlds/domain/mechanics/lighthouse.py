@@ -9,6 +9,16 @@ from .common import conditions_met
 _DIRECTIONS = {0: "暗礁", 90: "内湾航道", 180: "观测山", 270: "外海港"}
 
 
+def beam_is_clear(state: GameState, *, pattern: str | None = None) -> bool:
+    if pattern is None:
+        pattern = state.device("emitter", "pattern")
+    return (
+        "b_sea_chart" in state.discovered_clues
+        and pattern == "pulse"
+        and state.device("filter", "filter") == "amber"
+    )
+
+
 def observations(state: GameState, script: ScriptVersion) -> tuple[Observation, ...]:
     if state.scene_id == "calibration":
         angle = state.device("emitter", "angle")
@@ -17,7 +27,7 @@ def observations(state: GameState, script: ScriptVersion) -> tuple[Observation, 
         a = f"发射器当前角度{angle}°，光型{pattern}。请询问另一端的实际观察。"
         if "b_sea_chart" not in state.discovered_clues:
             b = "光束仍需辨认；请先检查本人航道图，再与另一端交流。"
-        elif pattern == "pulse" and filter_value == "amber":
+        elif beam_is_clear(state):
             b = f"光束稳定，当前落向{_DIRECTIONS[angle]}。"
         else:
             b = f"光束模糊，当前滤镜{filter_value}，尚不能稳定识别航道。"

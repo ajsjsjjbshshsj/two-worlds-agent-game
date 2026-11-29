@@ -5,10 +5,10 @@ from pydantic import TypeAdapter, ValidationError
 from twoworlds.content.schema import Identifier, ScriptVersion
 
 from .errors import DomainError
-from .mechanics import common, lighthouse, starline
+from .mechanics import common, lighthouse, lighthouse_signal, starline
 from .models import CommandResult, DeviceState, DomainEvent, GameState, StateValue
 from .puzzle_configuration import update_puzzle_configuration
-from .puzzles import LighthousePuzzles, StarlinePuzzles
+from .puzzles import EvidenceContext, LighthousePuzzles, StarlinePuzzles
 
 _CLUE_ID = TypeAdapter(Identifier)
 # Only these explicitly imported modules can execute rules. Content cannot name
@@ -148,6 +148,8 @@ def _validate_state(state: GameState, script: ScriptVersion) -> None:
         raise DomainError("INVALID_STATE")
     mechanics = _MECHANICS[script.metadata.id]
     mechanics.validate_invariants(state, script)
+    if script.lighthouse_l03:
+        lighthouse_signal.validate_invariants(state)
     if state.observations != mechanics.observations(state, script):
         raise DomainError("INVALID_STATE")
 
@@ -182,7 +184,12 @@ def validate_state_and_script(
 
 
 def apply_command(
-    state: GameState, script: ScriptVersion, actor_role: str, action: dict
+    state: GameState,
+    script: ScriptVersion,
+    actor_role: str,
+    action: dict,
+    *,
+    evidence_context: EvidenceContext | None = None,
 ) -> CommandResult:
     state, script = validate_state_and_script(state, script)
     if type(actor_role) is not str or actor_role not in {"a", "b"}:
@@ -199,7 +206,22 @@ def apply_command(
     if action["kind"] == "share_clue":
         return _share_clue(state, script, actor_role, action["args"])
     try:
-        return _apply_supported_command(state, script, actor_role, action)
+        if script.lighthouse_l03 and action["kind"] in lighthouse_signal.COMMANDS:
+            candidate, events = lighthouse_signal.apply(
+                state,
+                script,
+                actor_role,
+                action["kind"],
+                action["args"],
+                evidence_context,
+            )
+        else:
+            candidate, events = _apply_supported_command(
+                state, script, actor_role, action
+            )
+        return _finish_command(
+            state, script, candidate, events, action["kind"], evidence_context
+        )
     except (StopIteration, KeyError, ValidationError, TypeError):
         # Schema合法不代表新机关值已经有处理器；仍按领域错误拒绝，原状态未改。
         raise DomainError("INVALID_SCRIPT") from None
@@ -264,7 +286,7 @@ def _share_clue(
 
 def _apply_supported_command(
     state: GameState, script: ScriptVersion, actor_role: str, action: dict
-) -> CommandResult:
+) -> tuple[GameState, tuple[DomainEvent, ...]]:
     definition = common.resolve_action(script, action["kind"], action["args"])
     if actor_role not in definition.roles:
         raise DomainError("ROLE_FORBIDDEN")
@@ -286,9 +308,21 @@ def _apply_supported_command(
     if definition.kind == "vote_ending":
         candidate, emitted = common.settle_votes(candidate, script)
         events.extend(emitted)
+    return candidate, tuple(events)
+
+
+def _finish_command(
+    state: GameState,
+    script: ScriptVersion,
+    candidate: GameState,
+    emitted: tuple[DomainEvent, ...],
+    kind: str,
+    context: EvidenceContext | None,
+) -> CommandResult:
     if candidate == state:
         # Observe文案不算游戏状态变化，不让重复设置仅凭生成事件消耗版本。
         raise DomainError("NO_STATE_CHANGE")
+    events = list(emitted)
     observations = _MECHANICS[script.metadata.id].observations(candidate, script)
     for item in observations:
         if item not in state.observations:
@@ -307,6 +341,8 @@ def _apply_supported_command(
             "puzzles": update_puzzle_configuration(state, candidate),
         }
     )
+    if script.lighthouse_l03 and kind == "set_emitter":
+        candidate = lighthouse_signal.record_emitter_change(state, candidate, context)
     _validate_state(candidate, script)
     return CommandResult(
         candidate,

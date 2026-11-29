@@ -14,7 +14,7 @@ import {
   savePending,
   type PendingScope,
 } from '../services/pending'
-import { validParameter, type GameSnapshot } from '../types/game'
+import { validParameter, type Beat, type GameSnapshot, type SignalCommand } from '../types/game'
 
 function sameSave(a: GameSnapshot, b: GameSnapshot) {
   return (
@@ -274,6 +274,9 @@ export const useGameStore = defineStore('game', () => {
               POWER_BUDGET_EXCEEDED: '设备总功率超过预算，请重新分配能源。',
               WRONG_TRACK: '当前轨道与已确认信号不符，请与搭档核对。',
               SIGNAL_UNSTABLE: '信号尚未稳定，请交流当前观察并调整设备。',
+              ECHO_REPLY_WRONG: '回信节拍不匹配，请核对后重试。',
+              ECHO_STAGE_MISMATCH: '当前挑战尚未到达此阶段，请核对双方进度。',
+              EVIDENCE_STALE: '当前证据已失效，请读取最新进度。',
               ROLE_FORBIDDEN: '当前角色不能执行这项操作。',
               ACTION_UNAVAILABLE: '当前场景暂不可执行此行动。',
             } as Record<string, string>
@@ -329,7 +332,28 @@ export const useGameStore = defineStore('game', () => {
       parameters.every((p) => (!choices || p.choices.length > 0) && validParameter(p, args[p.id]))
     )
   }
-  async function submit(actionId: string, args: Record<string, unknown>) {
+  function submitSignal(kind: SignalCommand, challengeId: string | null, beats?: [Beat, Beat]) {
+    const signal = snapshot.value?.personal.lighthouse_signal
+    if (!signal?.commands.includes(kind) || signal.challenge_id !== challengeId) return
+    if (kind === 'mark_beam_change' || kind === 'confirm_beam_contrast')
+      return submitAction(kind, {}, kind)
+    if (kind === 'send_echo_request')
+      return submitAction(kind, { replace_challenge_id: signal.challenge_id }, kind)
+    if (!signal.challenge_id) return
+    if (kind === 'return_echo_reply') {
+      if (beats) return submitAction(kind, { challenge_id: signal.challenge_id, beats }, kind)
+      return
+    }
+    return submitAction(kind, { challenge_id: signal.challenge_id }, kind)
+  }
+  function submit(actionId: string, args: Record<string, unknown>) {
+    return submitAction(actionId, args)
+  }
+  async function submitAction(
+    actionId: string,
+    args: Record<string, unknown>,
+    signalKind?: SignalCommand,
+  ) {
     const s = snapshot.value,
       account = identity.account
     if (
@@ -343,18 +367,22 @@ export const useGameStore = defineStore('game', () => {
     )
       return
     const action = s.available_actions.find((a) => a.id === actionId)
-    if (!action || !validArgs(action.parameters, args)) {
+    if (!signalKind && (!action || !validArgs(action.parameters, args))) {
       error.value = '请使用当前可用行动并填写合法参数。'
       return
     }
     const command: Command = {
       request_id: crypto.randomUUID(),
       expected_version: s.version,
-      kind: action.kind,
+      kind: signalKind ?? action!.kind,
       args: structuredClone(args),
     }
     const scope = pendingScope(account.id, s)
-    const eligible = canPersistCommand(command) && validArgs(action.parameters, args, true)
+    const eligible =
+      !signalKind &&
+      !!action &&
+      canPersistCommand(command) &&
+      validArgs(action.parameters, args, true)
     if (eligible) {
       const g = generation
       busy.value = true
@@ -486,6 +514,7 @@ export const useGameStore = defineStore('game', () => {
     open,
     load,
     submit,
+    submitSignal,
     retry,
     resubmit,
     discardPending,

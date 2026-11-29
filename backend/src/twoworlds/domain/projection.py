@@ -19,6 +19,7 @@ from twoworlds.content.schema import (
 from .audio import operation_sounds
 from .engine import shareable_clue_ids, validate_state_and_script
 from .errors import DomainError
+from .mechanics import lighthouse_signal
 from .mechanics.common import conditions_met
 from .models import GameState
 from .persistence import DialogueTurn, Question, UTCDateTime
@@ -122,12 +123,30 @@ class DialogueView(ContentModel):
     created_at: UTCDateTime
 
 
+class LighthouseSignalView(ContentModel):
+    phase: lighthouse_signal.SignalPhase
+    contrast_confirmed: StrictBool
+    contrast_marked: StrictBool
+    commands: tuple[lighthouse_signal.SignalAction, ...]
+    challenge_id: EvidenceId | None = None
+    beats: tuple[Beat, Beat] | None = None
+    own_reply: tuple[Beat, Beat] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    private_hint: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+
 class PersonalView(ContentModel):
     clues: tuple[ClueView, ...]
     dialogue: tuple[DialogueView, ...] = ()
     devices: tuple[DeviceView, ...]
     observations: tuple[ObservationView, ...]
     puzzle_evidence: tuple[PuzzleEvidenceView, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    lighthouse_signal: LighthouseSignalView | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     puzzle_evidence_history: tuple[PuzzleEvidenceHistoryView, ...] | None = Field(
@@ -237,6 +256,7 @@ def _actions(
         )
         for action in sorted(script.actions, key=lambda item: item.id)
         if role in action.roles
+        and not (script.lighthouse_l03 and action.kind in lighthouse_signal.COMMANDS)
         and state.scene_id in action.scene_ids
         and conditions_met(state, action.preconditions)
     ]
@@ -311,6 +331,26 @@ def _presentation(
                 }
             )
         ),
+    )
+
+
+def _lighthouse_signal(
+    state: GameState, script: ScriptVersion, role: Role
+) -> LighthouseSignalView | None:
+    if not script.lighthouse_l03 or not isinstance(state.puzzles, LighthousePuzzles):
+        return None
+    echo = state.puzzles.l03
+    return LighthouseSignalView(
+        phase=lighthouse_signal.phase(echo),
+        contrast_confirmed=echo.beam_contrast_confirmed is not None,
+        contrast_marked=echo.beam_marked_version is not None,
+        commands=lighthouse_signal.available_commands(state, role),
+        challenge_id=echo.challenge.id if echo.challenge else None,
+        beats=echo.challenge.beats if echo.challenge else None,
+        own_reply=echo.reply.beats if role == "a" and echo.reply else None,
+        private_hint="维护带：将本轮两拍按相反顺序发回。"
+        if role == "a" and "a_maintenance_log" in state.discovered_clues
+        else None,
     )
 
 
@@ -454,6 +494,7 @@ def project_save(
             puzzle_milestones=_puzzle_milestones(state),
         ),
         personal=PersonalView(
+            lighthouse_signal=_lighthouse_signal(state, script, role),
             puzzle_evidence=_puzzle_evidence(state, role),
             puzzle_evidence_history=_puzzle_evidence_history(state, role),
             clues=tuple(

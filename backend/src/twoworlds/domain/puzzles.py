@@ -8,6 +8,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    StrictBool,
     StrictInt,
     UUID5,
     ValidationError,
@@ -41,6 +42,8 @@ EvidenceId = Annotated[UUID5, BeforeValidator(_uuid_input)]
 
 
 class EvidenceKind(StrEnum):
+    BEAM_CHANGE = "beam_change"
+    BEAM_OBSERVATION = "beam_observation"
     CHALLENGE = "challenge"
     REPLY = "reply"
     ECHO_VERIFICATION = "echo_verification"
@@ -95,6 +98,34 @@ class Evidence(_PuzzleModel):
     @property
     def parents(self) -> tuple[UUID, ...]:
         return ()
+
+
+class BeamChange(Evidence):
+    kind = EvidenceKind.BEAM_CHANGE
+    role: Literal["a"] = "a"
+    optics_rev: Revision
+    angle: Literal[0, 90, 180, 270]
+    before_pattern: Literal["steady", "pulse"]
+    after_pattern: Literal["steady", "pulse"]
+
+    @model_validator(mode="after")
+    def require_pattern_change(self) -> Self:
+        if self.before_pattern == self.after_pattern:
+            raise ValueError("beam change requires distinct patterns")
+        return self
+
+
+class BeamObservation(Evidence):
+    kind = EvidenceKind.BEAM_OBSERVATION
+    role: Literal["b"] = "b"
+    optics_rev: Revision
+    change_id: EvidenceId
+    before_clear: StrictBool
+    after_clear: StrictBool
+
+    @property
+    def parents(self) -> tuple[UUID, ...]:
+        return (self.change_id,)
 
 
 class Challenge(Evidence):
@@ -284,6 +315,7 @@ class InvalidatedEvidence(_PuzzleModel):
             "a"
             if self.kind
             in {
+                EvidenceKind.BEAM_CHANGE,
                 EvidenceKind.REPLY,
                 EvidenceKind.TIDE_READING,
                 EvidenceKind.TIDE_RANGE,
@@ -310,6 +342,33 @@ class EvidenceMilestone(Milestone):
             item.accepted_version >= self.accepted_version for item in self.evidence()
         ):
             raise ValueError("puzzle milestone must follow its consumed evidence")
+
+
+class BeamContrast(EvidenceMilestone):
+    revision_fields = ()
+    change: BeamChange
+    marked_version: PositiveInt
+    observation: BeamObservation
+
+    def evidence(self) -> tuple[Evidence, ...]:
+        return self.change, self.observation
+
+    @model_validator(mode="after")
+    def check_contrast(self) -> Self:
+        if (
+            not self.change.accepted_version
+            < self.marked_version
+            < self.accepted_version
+            or self.observation.accepted_version != self.accepted_version
+            or self.observation.change_id != self.change.id
+            or self.observation.optics_rev != self.change.optics_rev
+            or self.observation.before_clear != (self.change.before_pattern == "pulse")
+            or self.observation.after_clear != (self.change.after_pattern == "pulse")
+        ):
+            raise ValueError(
+                "beam contrast requires both roles and matching observations"
+            )
+        return self
 
 
 class EchoCompletion(EvidenceMilestone):
@@ -494,7 +553,13 @@ class PuzzleState(_PuzzleModel):
             raise ValueError("historical evidence must precede its replacement")
         return self
 
-    def _invalidate(self, fields: tuple[str, ...], **revisions: int) -> Self:
+    def _invalidate(
+        self,
+        fields: tuple[str, ...],
+        *,
+        reason: Literal["configuration_changed", "replaced"] = "configuration_changed",
+        **updates: int | None,
+    ) -> Self:
         latest = {item.kind: item for item in self.history}
         for field in fields:
             item = getattr(self, field)
@@ -504,13 +569,13 @@ class PuzzleState(_PuzzleModel):
                     id=item.id,
                     accepted_version=item.accepted_version,
                     ordinal=item.ordinal,
-                    reason="configuration_changed",
+                    reason=reason,
                 )
         return type(self).model_validate(
             self.model_dump()
             | dict.fromkeys(fields)
             | {"history": tuple(latest.values())}
-            | revisions
+            | updates
         )
 
 
@@ -541,13 +606,18 @@ def _require_parents(
 
 class EchoState(PuzzleState):
     evidence_slots = {
+        "beam_change": BeamChange,
         "challenge": Challenge,
         "reply": Reply,
         "verification": EchoVerification,
     }
-    milestone_fields = ("locked",)
+    milestone_fields = ("beam_contrast_confirmed", "locked")
 
     optics_rev: Revision = 0
+    rounds_issued: Revision = 0
+    beam_change: BeamChange | None = None
+    beam_marked_version: PositiveInt | None = None
+    beam_contrast_confirmed: BeamContrast | None = None
     challenge: Challenge | None = None
     reply: Reply | None = None
     verification: EchoVerification | None = None
@@ -565,13 +635,27 @@ class EchoState(PuzzleState):
             and self.reply.beats != self.challenge.beats[::-1]
         ):
             raise ValueError("reply does not reverse the active challenge")
+        if self.beam_marked_version is not None and (
+            self.beam_change is None
+            or self.beam_marked_version <= self.beam_change.accepted_version
+        ):
+            raise ValueError("beam mark must follow a current configuration change")
+        if self.beam_contrast_confirmed is not None and self.beam_change is not None:
+            raise ValueError("confirmed contrast cannot have an active beam change")
         if self.locked is not None and self.active_evidence():
             raise ValueError("locked signal cannot have an active challenge")
         return self
 
     def change_optics(self) -> Self:
         return self._invalidate(
-            tuple(self.evidence_slots), optics_rev=self.optics_rev + 1
+            tuple(self.evidence_slots),
+            optics_rev=self.optics_rev + 1,
+            beam_marked_version=None,
+        )
+
+    def replace_challenge(self) -> Self:
+        return self._invalidate(
+            ("challenge", "reply", "verification"), reason="replaced"
         )
 
 
