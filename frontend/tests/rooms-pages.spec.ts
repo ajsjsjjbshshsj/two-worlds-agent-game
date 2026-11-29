@@ -110,6 +110,10 @@ it('requires explicit join after email login and removes fragment before joining
   await wrapper.get('[data-test=join-pair]').trigger('click')
   await flushPromises()
   expect(fetch.mock.calls.filter(([url]) => url === '/api/pairs/join')).toHaveLength(1)
+  const joinedAt = fetch.mock.calls.findIndex(([url]) => url === '/api/pairs/join')
+  expect(fetch.mock.calls.slice(joinedAt + 1).filter(([url]) => url === '/api/pairs')).toHaveLength(
+    0,
+  )
   expect(router.currentRoute.value.path).toBe('/pairs/pair_one')
 })
 it.each([
@@ -124,6 +128,61 @@ it.each([
   await flushPromises()
   expect(wrapper.text()).toContain(text)
   expect(wrapper.text()).not.toContain('PRIVATE_TEST')
+})
+it('polls a vacant seat serially, backs off on failure and stops when occupied', async () => {
+  const fetch = responses({ member_count: 1 })
+  vi.useFakeTimers()
+  try {
+    const { wrapper: waiting } = await page('/pairs/pair_one')
+    fetch.mockClear()
+    let release!: (response: Response) => void
+    fetch.mockImplementationOnce(
+      () =>
+        new Promise<Response>((r) => {
+          release = r
+        }),
+    )
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    release(fail(503))
+    await flushPromises()
+    expect(waiting.text()).toContain('等待搭档加入')
+    fetch.mockResolvedValueOnce(json([{ ...pairA, member_count: 2 }]))
+    await vi.advanceTimersByTimeAsync(3999)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await flushPromises()
+    expect(waiting.text()).toContain('双方已就位')
+    await vi.advanceTimersByTimeAsync(16000)
+    expect(fetch).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+it('pauses automatic checks while hidden and cancels them on navigation', async () => {
+  vi.useFakeTimers()
+  const hidden = vi.spyOn(document, 'hidden', 'get')
+  try {
+    const fetch = responses({ member_count: 1 })
+    const { router } = await page('/pairs/pair_one')
+    fetch.mockClear()
+    hidden.mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(fetch).not.toHaveBeenCalled()
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(2001)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await router.push('/')
+    await flushPromises()
+    fetch.mockClear()
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(fetch).not.toHaveBeenCalled()
+  } finally {
+    hidden.mockRestore()
+    vi.useRealTimers()
+  }
 })
 it('real empty catalog displays empty state without fake story cards', async () => {
   responses({ catalog: [], saves: [] })

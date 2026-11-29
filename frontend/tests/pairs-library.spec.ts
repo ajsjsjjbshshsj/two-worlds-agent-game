@@ -38,7 +38,6 @@ it('create and refresh invitation keep secrets in memory and never invent member
     vi
       .fn()
       .mockResolvedValueOnce(json(invitation))
-      .mockResolvedValueOnce(json([pairA]))
       .mockResolvedValueOnce(json({ ...invitation, invite_token: 'tw_invite_NEW_TEST' }))
       .mockResolvedValueOnce(json([pairA])),
   )
@@ -51,7 +50,7 @@ it('create and refresh invitation keep secrets in memory and never invent member
   expect(pairs.notice).toContain('旧')
   expect(JSON.stringify(localStorage) + JSON.stringify(sessionStorage)).not.toContain('tw_invite')
 })
-it('explicit join refreshes server room list without a legacy key gate', async () => {
+it('explicit join records the confirmed B seat immediately without fetching the list', async () => {
   await authenticate()
   window.history.replaceState({}, '', '/#invite=tw_invite_TEST_ONLY')
   const pairs = usePairsStore()
@@ -62,6 +61,7 @@ it('explicit join refreshes server room list without a legacy key gate', async (
     .mockResolvedValueOnce(json([pairB]))
   vi.stubGlobal('fetch', fetch)
   expect(await pairs.join()).toBe(pairA.id)
+  expect(fetch).toHaveBeenCalledTimes(1)
   expect(pairs.pairs).toEqual([pairB])
   expect(pairs.hasIncomingInvite).toBe(false)
 })
@@ -76,7 +76,7 @@ it.each(['INVITE_INVALID', 'PAIR_FULL', 'DEPENDENCY_UNAVAILABLE'])(
       'fetch',
       vi
         .fn()
-        .mockResolvedValue(
+        .mockImplementation(async () =>
           json(
             { error: { code, message: 'SECRET', retryable: false } },
             code === 'DEPENDENCY_UNAVAILABLE' ? 503 : code === 'PAIR_FULL' ? 409 : 404,
@@ -89,6 +89,77 @@ it.each(['INVITE_INVALID', 'PAIR_FULL', 'DEPENDENCY_UNAVAILABLE'])(
     expect(pairs.hasIncomingInvite).toBe(true)
   },
 )
+it('reconciles a lost response using only the original invitation before allowing another POST', async () => {
+  await authenticate()
+  const pairs = usePairsStore()
+  pairs.captureInvite('#invite=tw_invite_TEST_ONLY')
+  const fetch = vi
+    .fn()
+    .mockRejectedValueOnce(new TypeError('network'))
+    .mockResolvedValueOnce(json([pairB])) // Older server / unfiltered response must not count.
+    .mockResolvedValueOnce(json(null))
+    .mockResolvedValueOnce(json({ id: pairA.id, role: 'b' }))
+  vi.stubGlobal('fetch', fetch)
+  expect(await pairs.join()).toBeNull()
+  expect(pairs.confirmingJoin).toBe(true)
+  expect(pairs.pairs).toEqual([])
+  expect(await pairs.join()).toBeNull()
+  expect(pairs.confirmingJoin).toBe(false)
+  expect(pairs.hasIncomingInvite).toBe(true)
+  expect(await pairs.join()).toBe(pairA.id)
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    '/api/pairs/join',
+    '/api/pairs',
+    '/api/pairs',
+    '/api/pairs/join',
+  ])
+  expect(fetch.mock.calls[1]?.[1].headers.get('X-Pair-Invite')).toBe(invitation.invite_token)
+})
+it('blocks double join and ignores an outstanding receipt after the session expires', async () => {
+  await authenticate()
+  const pairs = usePairsStore()
+  pairs.captureInvite('#invite=tw_invite_TEST_ONLY')
+  let resolve!: (response: Response) => void
+  const fetch = vi.fn().mockImplementation(
+    () =>
+      new Promise<Response>((r) => {
+        resolve = r
+      }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  const pending = pairs.join()
+  expect(await pairs.join()).toBeNull()
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+  useIdentityStore().expireSession()
+  resolve(json({ id: pairA.id, role: 'b' }))
+  expect(await pending).toBeNull()
+  expect(pairs.pairs).toEqual([])
+})
+it('a list begun before joining cannot overwrite the accepted seat or handoff', async () => {
+  await authenticate()
+  const pairs = usePairsStore()
+  pairs.captureInvite('#invite=tw_invite_TEST_ONLY')
+  let release!: (value: Response) => void
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((r) => {
+            release = r
+          }),
+      )
+      .mockResolvedValueOnce(json({ id: pairA.id, role: 'b' })),
+  )
+  const old = pairs.load()
+  expect(await pairs.join()).toBe(pairA.id)
+  release(json([]))
+  await old
+  expect(pairs.pairs).toEqual([pairB])
+  expect(pairs.takeConfirmedEntry(pairA.id)).toBe(true)
+  expect(pairs.takeConfirmedEntry(pairA.id)).toBe(false)
+})
 it('multi-room list clears on logout and ignores an old-session response', async () => {
   await authenticate()
   let resolve!: (value: Response) => void
@@ -312,7 +383,6 @@ it('server-confirmed full membership discards the no-longer-usable issued invita
     vi
       .fn()
       .mockResolvedValueOnce(json(invitation))
-      .mockResolvedValueOnce(json([pairA]))
       .mockResolvedValueOnce(json([{ ...pairA, member_count: 2 }])),
   )
   await pairs.create()

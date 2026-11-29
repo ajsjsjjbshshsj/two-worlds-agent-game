@@ -54,6 +54,7 @@ def register(page, ui, name, console):
     page.locator("#verification-code").fill(code[1])
     page.get_by_role("button", name="注册并登录").click()
     expect(page.get_by_role("heading", name="我的双人房间")).to_be_visible()
+    return email
 
 
 def play(ui, console, restart):
@@ -68,7 +69,7 @@ def play(ui, console, restart):
         b.get_by_role("link", name="进入我的房间").click()
         b.locator('[data-test="join-pair"]').click()
         expect(b.get_by_role("heading", name="双方已就位")).to_be_visible()
-        a.get_by_role("button", name="刷新成员状态").click()
+        expect(a.get_by_role("heading", name="双方已就位")).to_be_visible()
         for page, action in ((a, "start-save"), (b, "continue-save")):
             page.get_by_role("link", name="进入剧本书架").click()
             cards = page.locator('[data-test="script-card"]').filter(
@@ -95,7 +96,7 @@ def play(ui, console, restart):
     print("Demo: UI registration, room, both roles, S02/S03, restart at v23 passed")
 
 
-def native():
+def native(scenario=play):
     # This path exercises the Windows host filesystem and the real Demo launcher.
     with TemporaryDirectory() as temporary, ExitStack() as stack:
         root = Path(temporary)
@@ -153,7 +154,7 @@ def native():
             first.wait(timeout=15)
             backend()
 
-        play(ui, lambda: console.read_text("utf-8", errors="replace"), restart)
+        scenario(ui, lambda: console.read_text("utf-8", errors="replace"), restart)
 
 
 if __name__ == "__main__":

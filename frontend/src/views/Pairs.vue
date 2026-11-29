@@ -50,7 +50,7 @@ async function join() {
           :disabled="pairs.busy"
           @click="join"
         >
-          确认以当前身份加入 · 角色 B
+          {{ pairs.confirmingJoin ? '确认原邀请的加入结果' : '确认以当前身份加入 · 角色 B' }}
         </button>
       </section>
     </div>

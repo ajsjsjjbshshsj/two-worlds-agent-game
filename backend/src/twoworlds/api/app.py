@@ -288,7 +288,7 @@ def create_app(
         allow_origins=origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "X-Pair-Invite"],
         expose_headers=["Retry-After"],
     )
     app.add_middleware(IdentitySafety, origins=origins)

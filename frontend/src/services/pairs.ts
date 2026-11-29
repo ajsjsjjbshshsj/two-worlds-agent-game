@@ -5,6 +5,10 @@ export const pairApi = {
   async list() {
     return list(await http.request('/api/pairs', { privateSession: true }), parsePair)
   },
+  async confirmJoin(pairInvite: string) {
+    const result = await http.request('/api/pairs', { privateSession: true, pairInvite })
+    return result === null ? null : parseJoined(result)
+  },
   async create() {
     return parseInvitation(
       await http.request('/api/pairs', { method: 'POST', privateSession: true }),

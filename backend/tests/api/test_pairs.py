@@ -120,6 +120,32 @@ def test_create_join_lists_and_secret_whitelists(apps, caplog):
     assert other_client.get("/api/pairs", headers=auth(b)).json()[0]["id"] == made["id"]
 
 
+def test_confirm_join_requires_original_invite_and_current_b_membership(apps):
+    factory, _ = apps
+    client, repo, _ = factory()
+    a, b, c = [account(client) for _ in range(3)]
+    made, other = create(client, a), create(client, a)
+
+    def confirm(actor, invitation):
+        response = client.get(
+            "/api/pairs",
+            headers=auth(actor) | {"X-Pair-Invite": invitation["invite_token"]},
+        )
+        assert (
+            response.status_code == 200
+            and response.headers["cache-control"] == "no-store"
+        )
+        return response.json()
+
+    assert confirm(b, made) is None
+    accepted = join(client, b, made["invite_token"]).json()
+    before = repo.get_pair(made["id"])
+    assert confirm(b, made) == accepted
+    assert confirm(b, other) is None
+    assert confirm(c, made) is None and confirm(a, made) is None
+    assert repo.get_pair(made["id"]) == before
+
+
 def test_refresh_permissions_expiry_and_new_invite(apps):
     factory, clock = apps
     client, repo, _ = factory()
