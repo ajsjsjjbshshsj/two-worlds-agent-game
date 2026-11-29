@@ -6,6 +6,7 @@ import SceneRenderer from '../components/game/SceneRenderer.vue'
 import AudioControls from '../components/game/AudioControls.vue'
 import ActionPanel from '../components/game/ActionPanel.vue'
 import Device from '../components/game/Device.vue'
+import SignalPanel from '../components/game/SignalPanel.vue'
 import { useGameStore } from '../stores/game'
 import { useIdentityStore } from '../stores/identity'
 const route = useRoute(),
@@ -134,6 +135,13 @@ function discardOriginal() {
         :session-generation="identity.sessionGeneration"
         @session-expired="identity.expireSession"
         @focus-device="focusDevice"
+      />
+      <SignalPanel
+        v-if="game.snapshot.personal.lighthouse_signal"
+        :signal="game.snapshot.personal.lighthouse_signal"
+        :role="game.snapshot.role"
+        :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
+        @command="game.submitSignal"
       />
       <div class="game-columns">
         <ActionPanel

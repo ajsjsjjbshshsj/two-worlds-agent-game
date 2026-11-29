@@ -390,6 +390,7 @@ class SaveService:
                 script,
                 role,
                 {"kind": command.kind, "args": command.args},
+                evidence_context=current.next_evidence_context(),
             )
         except DomainError as error:
             if error.code in {

@@ -23,6 +23,27 @@ export interface OperationAudioEvent {
   cue_id: string
   asset_id: string
 }
+const signalPhases = ['idle', 'invalidated', 'open', 'responded', 'verified', 'locked'] as const
+const signalCommands = [
+  'mark_beam_change',
+  'confirm_beam_contrast',
+  'send_echo_request',
+  'return_echo_reply',
+  'verify_echo_reply',
+  'lock_signal',
+] as const
+export type SignalCommand = (typeof signalCommands)[number]
+export type Beat = 'short' | 'long'
+export interface LighthouseSignal {
+  phase: (typeof signalPhases)[number]
+  contrast_confirmed: boolean
+  contrast_marked: boolean
+  commands: SignalCommand[]
+  challenge_id: string | null
+  beats: [Beat, Beat] | null
+  own_reply?: [Beat, Beat]
+  private_hint?: string
+}
 export interface GameSnapshot extends SaveEntry {
   // Ephemeral, validated command-response metadata; GET parsing never restores it.
   audio_events?: OperationAudioEvent[]
@@ -51,6 +72,7 @@ export interface GameSnapshot extends SaveEntry {
     dialogue: never[]
     devices: Record<string, Record<string, Scalar>>
     observations: { topic: string; text: string }[]
+    lighthouse_signal?: LighthouseSignal
   }
   available_actions: Action[]
   presentation: {
@@ -102,6 +124,47 @@ export function validParameter(p: Parameter, v: unknown): v is Scalar {
         : typeof v === 'string' && (!p.max_length || Array.from(v).length <= p.max_length)) &&
     (!p.choices.length || p.choices.includes(v as Scalar))
   )
+}
+function parseSignal(value: unknown, role: SaveEntry['role']): LighthouseSignal {
+  const data = object(value)
+  const phase = signalPhases.find((item) => item === data.phase)
+  const commands = list(
+    data.commands,
+    (value) => signalCommands.find((item) => item === value) ?? invalidResponse(),
+  )
+  const challenge = data.challenge_id
+  function beats(value: unknown): [Beat, Beat] {
+    if (
+      !Array.isArray(value) ||
+      value.length !== 2 ||
+      !value.every((beat) => beat === 'short' || beat === 'long')
+    )
+      return invalidResponse()
+    return [value[0], value[1]]
+  }
+  if (
+    !phase ||
+    typeof data.contrast_confirmed !== 'boolean' ||
+    typeof data.contrast_marked !== 'boolean' ||
+    (challenge !== null &&
+      (typeof challenge !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+          challenge,
+        ))) ||
+    (challenge === null) !== (data.beats === null) ||
+    (role === 'b' && (data.own_reply !== undefined || data.private_hint !== undefined))
+  )
+    return invalidResponse()
+  return {
+    phase,
+    commands,
+    challenge_id: challenge,
+    beats: data.beats === null ? null : beats(data.beats),
+    contrast_confirmed: data.contrast_confirmed,
+    contrast_marked: data.contrast_marked,
+    ...(data.own_reply !== undefined ? { own_reply: beats(data.own_reply) } : {}),
+    ...(data.private_hint !== undefined ? { private_hint: text(data.private_hint) } : {}),
+  }
 }
 export function parseGame(v: unknown): GameSnapshot {
   const r = object(v),
@@ -218,6 +281,9 @@ export function parseGame(v: unknown): GameSnapshot {
       clues: clues(personal.clues),
       dialogue: [],
       devices,
+      ...(personal.lighthouse_signal !== undefined
+        ? { lighthouse_signal: parseSignal(personal.lighthouse_signal, entry.role) }
+        : {}),
       observations: list(personal.observations, (x) => {
         const o = object(x)
         return { topic: identifier(o.topic), text: text(o.text) }
