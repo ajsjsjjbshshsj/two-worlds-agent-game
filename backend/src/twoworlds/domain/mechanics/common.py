@@ -12,6 +12,19 @@ from twoworlds.content.schema import (
 
 from ..errors import DomainError
 from ..models import DomainEvent, GameState, StateValue
+from ..puzzles import EvidenceContext
+
+
+def require_evidence_context(
+    state: GameState, evidence_context: EvidenceContext | None
+) -> EvidenceContext:
+    if evidence_context is None or (
+        evidence_context.script_id,
+        evidence_context.script_version,
+        evidence_context.accepted_version,
+    ) != (state.script_id, state.script_version, state.version + 1):
+        raise DomainError("INVALID_STATE")
+    return evidence_context
 
 
 def same(left, right) -> bool:

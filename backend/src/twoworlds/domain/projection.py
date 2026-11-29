@@ -7,6 +7,8 @@ from pydantic import Field, StrictBool, StrictInt, field_serializer, field_valid
 
 from twoworlds.content.schema import (
     ContentModel,
+    EchoProfileShape,
+    EchoSamples,
     Identifier,
     PositiveInt,
     Role,
@@ -19,7 +21,7 @@ from twoworlds.content.schema import (
 from .audio import operation_sounds
 from .engine import shareable_clue_ids, validate_state_and_script
 from .errors import DomainError
-from .mechanics import lighthouse_signal, lighthouse_tide
+from .mechanics import lighthouse_signal, lighthouse_tide, starline_echo
 from .mechanics.common import conditions_met
 from .models import GameState
 from .persistence import DialogueTurn, Question, UTCDateTime
@@ -74,6 +76,7 @@ class PuzzleMilestoneView(ContentModel):
         "signal_locked",
         "clock_calibrated",
         "route_confirmed",
+        "echo_profile_verified",
         "track_published",
         "rail_installed",
         "train_dispatched",
@@ -163,6 +166,29 @@ class LighthouseTideView(ContentModel):
     stale: StrictBool
 
 
+class BaffleOptionView(ContentModel):
+    position: Identifier
+    label: Text
+
+
+class StationEchoView(ContentModel):
+    role: Literal["a"] = "a"
+    verified: StrictBool
+    commands: tuple[Literal["set_echo_baffle"], ...]
+    position: Identifier
+    options: tuple[BaffleOptionView, ...]
+    maintenance_hint: Text | None
+
+
+class TrainEchoView(ContentModel):
+    role: Literal["b"] = "b"
+    verified: StrictBool
+    commands: tuple[Literal["capture_echo_profile"], ...]
+    shape: EchoProfileShape
+    readout: Text
+    samples: EchoSamples | None
+
+
 class PersonalView(ContentModel):
     clues: tuple[ClueView, ...]
     dialogue: tuple[DialogueView, ...] = ()
@@ -175,6 +201,9 @@ class PersonalView(ContentModel):
         default=None, exclude_if=lambda value: value is None
     )
     lighthouse_tide: LighthouseTideView | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    starline_echo: StationEchoView | TrainEchoView | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     puzzle_evidence_history: tuple[PuzzleEvidenceHistoryView, ...] | None = Field(
@@ -286,6 +315,7 @@ def _actions(
         if role in action.roles
         and not (script.lighthouse_l03 and action.kind in lighthouse_signal.COMMANDS)
         and not (script.lighthouse_tide and action.kind == "confirm_route")
+        and not (script.starline_s02 and action.kind in starline_echo.S03_ACTIONS)
         and not (
             script.lighthouse_tide
             and action.kind == "repair_clock"
@@ -453,6 +483,39 @@ def _lighthouse_tide(
     )
 
 
+def _starline_echo(
+    state: GameState, script: ScriptVersion, role: Role
+) -> StationEchoView | TrainEchoView | None:
+    content = script.starline_s02
+    if content is None:
+        return None
+    verified = starline_echo.current(state).verified is not None
+    commands = starline_echo.available_commands(state, role)
+    if role == "a":
+        return StationEchoView(
+            verified=verified,
+            commands=tuple(cmd for cmd in commands if cmd == "set_echo_baffle"),
+            position=starline_echo.baffle_position(state),
+            options=tuple(
+                BaffleOptionView(position=setting.position, label=setting.label)
+                for setting in content.settings
+            )
+            if commands
+            else (),
+            maintenance_hint=content.maintenance_hint
+            if "a_station_log" in state.discovered_clues
+            else None,
+        )
+    observation = starline_echo.readout(state, script)
+    return TrainEchoView(
+        verified=verified,
+        commands=tuple(cmd for cmd in commands if cmd == "capture_echo_profile"),
+        shape=observation.shape if observation else "unreadable",
+        readout=observation.readout if observation else content.unavailable_readout,
+        samples=observation.samples if observation else None,
+    )
+
+
 def _puzzle_evidence(
     state: GameState, role: Role
 ) -> tuple[PuzzleEvidenceView, ...] | None:
@@ -521,6 +584,7 @@ def _puzzle_milestones(state: GameState) -> tuple[PuzzleMilestoneView, ...] | No
         )
     else:
         values = (
+            ("echo_profile_verified", puzzles.s02.verified if puzzles.s02 else None),
             ("track_published", puzzles.s03.published),
             ("rail_installed", puzzles.s03.installed),
             ("train_dispatched", puzzles.s05.dispatched),
@@ -596,6 +660,7 @@ def project_save(
         personal=PersonalView(
             lighthouse_signal=_lighthouse_signal(state, script, role),
             lighthouse_tide=_lighthouse_tide(state, script, role),
+            starline_echo=_starline_echo(state, script, role),
             puzzle_evidence=_puzzle_evidence(state, role),
             puzzle_evidence_history=_puzzle_evidence_history(state, role),
             clues=tuple(

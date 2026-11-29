@@ -78,18 +78,6 @@ def _aligned(state: GameState) -> bool:
     )
 
 
-def require_context(
-    state: GameState, evidence_context: EvidenceContext | None
-) -> EvidenceContext:
-    if evidence_context is None or (
-        evidence_context.script_id,
-        evidence_context.script_version,
-        evidence_context.accepted_version,
-    ) != (state.script_id, state.script_version, state.version + 1):
-        raise DomainError("INVALID_STATE")
-    return evidence_context
-
-
 def record_emitter_change(
     before: GameState, after: GameState, context: EvidenceContext | None
 ) -> GameState:
@@ -102,7 +90,7 @@ def record_emitter_change(
         or beam_is_clear(before) == beam_is_clear(after)
     ):
         return after
-    context = require_context(before, context)
+    context = common.require_evidence_context(before, context)
     change = BeamChange(
         id=context.id_for(EvidenceKind.BEAM_CHANGE),
         accepted_version=context.accepted_version,
@@ -263,7 +251,7 @@ def apply(
         raise DomainError("PUZZLE_COMPLETE")
     if state.scene_id != "calibration":
         raise DomainError("PRECONDITION_NOT_MET")
-    context = require_context(state, evidence_context)
+    context = common.require_evidence_context(state, evidence_context)
     if kind in {"mark_beam_change", "confirm_beam_contrast"}:
         if echo.beam_contrast_confirmed or (
             kind == "mark_beam_change" and echo.beam_marked_version

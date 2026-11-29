@@ -35,6 +35,7 @@ def config(
     origin=ORIGIN,
     signal_content=False,
     tide_content=False,
+    starline_echo_content=False,
 ):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -42,6 +43,8 @@ def config(
     _, publish = make_publications(root)
     publish()
     publish(identifier="starline")
+    if starline_echo_content:
+        publish(identifier="starline", version="1.1.0", source_version="1.1.0")
     if signal_content:
         publish(version="1.1.0", source_version="1.1.0")
     if tide_content:

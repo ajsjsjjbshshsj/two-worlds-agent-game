@@ -5,10 +5,23 @@ from pydantic import TypeAdapter, ValidationError
 from twoworlds.content.schema import Identifier, ScriptVersion
 
 from .errors import DomainError
-from .mechanics import common, lighthouse, lighthouse_signal, lighthouse_tide, starline
+from .mechanics import (
+    common,
+    lighthouse,
+    lighthouse_signal,
+    lighthouse_tide,
+    starline,
+    starline_echo,
+)
 from .models import CommandResult, DeviceState, DomainEvent, GameState, StateValue
 from .puzzle_configuration import update_puzzle_configuration
-from .puzzles import ClockState, EvidenceContext, LighthousePuzzles, StarlinePuzzles
+from .puzzles import (
+    ClockState,
+    EchoProfileState,
+    EvidenceContext,
+    LighthousePuzzles,
+    StarlinePuzzles,
+)
 
 _CLUE_ID = TypeAdapter(Identifier)
 # Only these explicitly imported modules can execute rules. Content cannot name
@@ -43,7 +56,9 @@ def create_initial_state(script: ScriptVersion) -> GameState:
         puzzles = (
             LighthousePuzzles(l04=ClockState() if script.lighthouse_tide else None)
             if script.metadata.id == "lighthouse"
-            else StarlinePuzzles()
+            else StarlinePuzzles(
+                s02=EchoProfileState() if script.starline_s02 else None
+            )
         )
     state = GameState(
         script_id=script.metadata.id,
@@ -152,6 +167,8 @@ def _validate_state(state: GameState, script: ScriptVersion) -> None:
         lighthouse_signal.validate_invariants(state)
     if script.lighthouse_tide:
         lighthouse_tide.validate_invariants(state, script)
+    if script.starline_s02:
+        starline_echo.validate_invariants(state, script)
     if state.observations != mechanics.observations(state, script):
         raise DomainError("INVALID_STATE")
 
@@ -226,6 +243,17 @@ def apply_command(
                 action["args"],
                 evidence_context,
             )
+        elif script.starline_s02 and action["kind"] in starline_echo.COMMANDS:
+            candidate, events = starline_echo.apply(
+                state,
+                script,
+                actor_role,
+                action["kind"],
+                action["args"],
+                evidence_context,
+            )
+        elif script.starline_s02 and action["kind"] in starline_echo.S03_ACTIONS:
+            raise DomainError("ACTION_UNAVAILABLE")
         else:
             candidate, events = _apply_supported_command(
                 state, script, actor_role, action

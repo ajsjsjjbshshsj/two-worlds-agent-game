@@ -17,10 +17,12 @@ from pydantic import (
 
 from twoworlds.content.schema import (
     ContentModel,
+    EchoSamples,
     Identifier,
     PositiveInt,
     Role,
     Version,
+    classify_echo,
 )
 
 from .errors import DomainError
@@ -52,6 +54,7 @@ class EvidenceKind(StrEnum):
     TIDE_SCAN = "tide_scan"
     TIDE_RESCAN = "tide_rescan"
     TIDE_VERIFICATION = "tide_verification"
+    ECHO_PROFILE = "echo_profile"
     SURVEY_BATCH = "survey_batch"
     TRACK_REFERENCE = "track_reference"
     NEAR_SAMPLE = "near_sample"
@@ -759,6 +762,57 @@ class TideState(PuzzleState):
         )
 
 
+class EchoProfileEvidence(Evidence):
+    kind = EvidenceKind.ECHO_PROFILE
+    role: Literal["b"] = "b"
+    script_version: Version
+    survey_rev: Revision
+    echo_gate: Literal["east"]
+    baffle: Identifier
+    sonar: StrictBool
+    engine: StrictBool
+    lamp: StrictBool
+    shape: Literal["track_peak"]
+    samples: EchoSamples
+
+    @model_validator(mode="after")
+    def check_capture_conditions(self) -> Self:
+        if (
+            not self.sonar
+            or self.engine
+            or self.survey_rev >= self.accepted_version
+            or classify_echo(self.samples) != self.shape
+        ):
+            raise ValueError(
+                "echo proof requires an earlier survey configuration and legal power"
+            )
+        return self
+
+
+class EchoProfileMilestone(EvidenceMilestone):
+    # The accepted capture is itself the completion; its proof stays in the save.
+    revision_fields = ()
+    sample: EchoProfileEvidence
+
+    @model_validator(mode="after")
+    def check_atomic_capture(self) -> Self:
+        if self.sample.accepted_version != self.accepted_version:
+            raise ValueError(
+                "echo proof and completion must share the accepted version"
+            )
+        return self
+
+    def evidence(self) -> tuple[Evidence, ...]:
+        return (self.sample,)
+
+
+class EchoProfileState(PuzzleState):
+    evidence_slots = {}
+    milestone_fields = ("verified",)
+
+    verified: EchoProfileMilestone | None = None
+
+
 class SurveyState(PuzzleState):
     evidence_slots = {
         "batch": SurveyBatch,
@@ -884,11 +938,16 @@ class LighthousePuzzles(_PuzzleModel):
 
 class StarlinePuzzles(_PuzzleModel):
     story: Literal["starline"] = "starline"
+    s02: EchoProfileState | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     s03: SurveyState = SurveyState()
     s05: ApproachState = ApproachState()
 
     def chapters(self) -> tuple[PuzzleState, ...]:
-        return (self.s03, self.s05)
+        return (
+            (self.s03, self.s05) if self.s02 is None else (self.s02, self.s03, self.s05)
+        )
 
 
 Puzzles = Annotated[LighthousePuzzles | StarlinePuzzles, Field(discriminator="story")]
@@ -909,8 +968,13 @@ def validate_puzzle_scope(context: EvidenceContext, puzzles: Puzzles) -> None:
             *chapter.consumed_evidence(),
             *chapter.history,
         ):
-            if item.accepted_version >= context.accepted_version or not _matches_scope(
-                context, item
+            if (
+                item.accepted_version >= context.accepted_version
+                or not _matches_scope(context, item)
+                or (
+                    isinstance(item, EchoProfileEvidence)
+                    and item.script_version != context.script_version
+                )
             ):
                 raise ValueError("invalid evidence scope or version")
         if any(

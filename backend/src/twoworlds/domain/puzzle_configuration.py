@@ -40,7 +40,12 @@ def update_puzzle_configuration(before: GameState, after: GameState) -> Puzzles 
     if isinstance(puzzles, StarlinePuzzles):
         power = _changed(before, after, "power_panel", "engine", "sonar", "lamp")
         survey = before.scene_id == "survey" and (
-            power or _changed(before, after, "echo_gate", "position")
+            power
+            or _changed(before, after, "echo_gate", "position")
+            or (
+                puzzles.s02 is not None
+                and _changed(before, after, "echo_baffle", "position")
+            )
         )
         approach = puzzles.s05
         if before.scene_id == "boarding":
@@ -49,6 +54,7 @@ def update_puzzle_configuration(before: GameState, after: GameState) -> Puzzles 
             elif power:
                 approach = approach.change_drive_power()
         return StarlinePuzzles(
+            s02=puzzles.s02,
             s03=puzzles.s03.change_survey_config() if survey else puzzles.s03,
             s05=approach,
         )
