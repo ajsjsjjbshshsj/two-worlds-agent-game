@@ -11,6 +11,7 @@ from pathlib import Path
 import socket
 import subprocess
 from tempfile import TemporaryDirectory
+from time import monotonic
 
 import httpx
 from playwright.sync_api import expect, sync_playwright
@@ -50,6 +51,7 @@ def serve(scenario, version, *, story="lighthouse"):
             signal_content=story == "lighthouse" and version == "1.1.0",
             tide_content=story == "lighthouse" and version == "1.2.0",
             starline_echo_content=story == "starline" and version == "1.1.0",
+            starline_survey_content=story == "starline" and version == "1.2.0",
         )
         with (
             server(root, env, api),
@@ -114,6 +116,17 @@ def game_pages(root, api, ui, version, *, mobile=False, story="lighthouse"):
             yield pages, lambda version: both_see(pages, version)
         finally:
             browser.close()
+
+
+def disconnect(page, websocket):
+    # Chromium can emit socketerror before close when network is disabled.
+    closed = []
+    websocket.on("close", lambda _: closed.append(True))
+    page.context.set_offline(True)
+    deadline = monotonic() + 8
+    while not closed and monotonic() < deadline:
+        page.wait_for_timeout(25)
+    assert closed and websocket.is_closed(), "the original WebSocket did not close"
 
 
 def both_see(pages, version):

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { reactive, watch } from 'vue'
-import { validParameter, type Action, type Scalar } from '../../types/game'
+import { validParameter, type Action, type ParameterValue } from '../../types/game'
 const props = defineProps<{ actions: Action[]; disabled: boolean }>(),
   emit = defineEmits<{ command: [id: string, args: Record<string, unknown>] }>()
-const drafts = reactive<Record<string, Record<string, Scalar>>>({})
+const drafts = reactive<Record<string, Record<string, ParameterValue>>>({})
 const names: Record<string, string> = {
   inspect: '检查物件',
   set_emitter: '调节发射器',
@@ -66,11 +66,13 @@ function send(a: Action) {
           v-if="p.choices.length"
           :name="p.id"
           :disabled="disabled"
-          :value="p.choices.indexOf(drafts[a.id]![p.id]!)"
+          :value="drafts[a.id]![p.id] === null ? -1 : p.choices.indexOf(drafts[a.id]![p.id]!)"
           @change="
-            drafts[a.id]![p.id] = p.choices[Number(($event.target as HTMLSelectElement).value)]!
+            drafts[a.id]![p.id] =
+              p.choices[Number(($event.target as HTMLSelectElement).value)] ?? null
           "
         >
+          <option v-if="p.nullable" :value="-1">空值</option>
           <option v-for="(choice, index) in p.choices" :key="index" :value="index">
             {{ choice }}
           </option></select
@@ -79,18 +81,29 @@ function send(a: Action) {
           v-model="drafts[a.id]![p.id]"
           :name="p.id"
           type="checkbox"
-          :disabled="disabled" /><input
+          :disabled="disabled"
+        /><input
           v-else-if="p.value_type === 'integer'"
           v-model.number="drafts[a.id]![p.id]"
           :name="p.id"
           type="number"
           step="1"
-          :disabled="disabled" /><input
+          :disabled="disabled"
+        /><input
           v-else
           v-model="drafts[a.id]![p.id]"
           :name="p.id"
           :maxlength="p.max_length ?? undefined"
-          :disabled="disabled" /></label
+          :disabled="disabled"
+        />
+        <button
+          v-if="p.nullable && !p.choices.length"
+          type="button"
+          :disabled="disabled"
+          @click="drafts[a.id]![p.id] = null"
+        >
+          设置为空
+        </button> </label
       ><button
         class="secondary"
         type="submit"

@@ -12,6 +12,7 @@ from .mechanics import (
     lighthouse_tide,
     starline,
     starline_echo,
+    starline_survey,
 )
 from .models import CommandResult, DeviceState, DomainEvent, GameState, StateValue
 from .puzzle_configuration import update_puzzle_configuration
@@ -169,6 +170,8 @@ def _validate_state(state: GameState, script: ScriptVersion) -> None:
         lighthouse_tide.validate_invariants(state, script)
     if script.starline_s02:
         starline_echo.validate_invariants(state, script)
+    if script.starline_s03:
+        starline_survey.validate_invariants(state, script)
     if state.observations != mechanics.observations(state, script):
         raise DomainError("INVALID_STATE")
 
@@ -245,6 +248,15 @@ def apply_command(
             )
         elif script.starline_s02 and action["kind"] in starline_echo.COMMANDS:
             candidate, events = starline_echo.apply(
+                state,
+                script,
+                actor_role,
+                action["kind"],
+                action["args"],
+                evidence_context,
+            )
+        elif script.starline_s03 and action["kind"] in starline_survey.COMMANDS:
+            candidate, events = starline_survey.apply(
                 state,
                 script,
                 actor_role,

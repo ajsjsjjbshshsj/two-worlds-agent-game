@@ -73,10 +73,9 @@ def available_commands(state: GameState, role: Role) -> tuple[EchoAction, ...]:
 
 def validate_invariants(state: GameState, script: ScriptVersion) -> None:
     proof = current(state).verified
-    if (
-        state.fact("echo_profile_verified") is not (proof is not None)
-        or state.scene_id != "survey"
-        or state.fact("track_scanned")
+    if state.fact("echo_profile_verified") is not (proof is not None) or (
+        script.starline_s03 is None
+        and (state.scene_id != "survey" or state.fact("track_scanned"))
     ):
         raise DomainError("INVALID_STATE")
     if not proof:
