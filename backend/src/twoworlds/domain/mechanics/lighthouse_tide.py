@@ -26,7 +26,6 @@ from ..puzzles import (
     require_current_evidence,
 )
 from . import common
-from .lighthouse_signal import require_context
 
 TideAction = Literal[
     "stabilize_supply",
@@ -431,7 +430,7 @@ def apply(
         raise DomainError("PUZZLE_COMPLETE")
     if state.scene_id != "repair" or not state.fact("signal_locked"):
         raise DomainError("PRECONDITION_NOT_MET")
-    context = require_context(state, evidence_context)
+    context = common.require_evidence_context(state, evidence_context)
     if kind in {"stabilize_supply", "align_clock_index"}:
         return _clock_action(state, script, clock, kind, args, context)
 

@@ -17,6 +17,7 @@ import {
 import {
   validParameter,
   type Beat,
+  type EchoCommand,
   type GameSnapshot,
   type SignalCommand,
   type TideCommand,
@@ -287,6 +288,10 @@ export const useGameStore = defineStore('game', () => {
               TIDE_NO_OVERLAP: '两份证据没有重合窗口，换一种扫描再试。',
               TIDE_OVERLAP_AMBIGUOUS: '仍有多个可能窗口，请提高扫描分辨率。',
               TIDE_RESCAN_FAILED: '定向复扫无法确认全程畅通，请核对供电、档案和扫描方式。',
+              ECHO_BAFFLE_UNAVAILABLE: '请先打开东侧回声闸，再调整挡片。',
+              ECHO_PROFILE_UNREADABLE: '回波不可读。请核对声呐和引擎，并与搭档检查回声通道。',
+              ECHO_PROFILE_REFLECTION: '宽散反射掩盖了轨道回声，请让搭档调整反射条件后重试。',
+              ECHO_PROFILE_ALREADY_VERIFIED: '轨道回声已复核，原记录已保存在存档中。',
               ECHO_REPLY_WRONG: '回信节拍不匹配，请核对后重试。',
               ECHO_STAGE_MISMATCH: '当前挑战尚未到达此阶段，请核对双方进度。',
               EVIDENCE_STALE: '当前证据已失效，请读取最新进度。',
@@ -386,13 +391,22 @@ export const useGameStore = defineStore('game', () => {
           return submitAction(kind, { verification_id: tide.verification_id }, kind)
     }
   }
+  function submitEcho(kind: EchoCommand, position?: string) {
+    const echo = snapshot.value?.personal.starline_echo
+    if (echo?.role === 'a' && kind === 'set_echo_baffle' && echo.commands.includes(kind)) {
+      if (echo.options.some((option) => option.position === position))
+        return submitAction(kind, { position }, kind)
+    }
+    if (echo?.role === 'b' && kind === 'capture_echo_profile' && echo.commands.includes(kind))
+      return submitAction(kind, {}, kind)
+  }
   function submit(actionId: string, args: Record<string, unknown>) {
     return submitAction(actionId, args)
   }
   async function submitAction(
     actionId: string,
     args: Record<string, unknown>,
-    puzzleKind?: SignalCommand | TideCommand,
+    puzzleKind?: SignalCommand | TideCommand | EchoCommand,
   ) {
     const s = snapshot.value,
       account = identity.account
@@ -556,6 +570,7 @@ export const useGameStore = defineStore('game', () => {
     submit,
     submitSignal,
     submitTide,
+    submitEcho,
     retry,
     resubmit,
     discardPending,

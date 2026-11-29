@@ -104,6 +104,10 @@ class GameState(ContentModel):
             )
         else:
             milestones = (
+                (
+                    "echo_profile_verified",
+                    puzzles.s02.verified if puzzles.s02 else None,
+                ),
                 ("track_scanned", puzzles.s03.published),
                 ("rail_installed", puzzles.s03.installed),
                 ("train_dispatched", puzzles.s05.dispatched),

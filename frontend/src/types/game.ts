@@ -70,6 +70,27 @@ export interface LighthouseTide {
   stale: boolean
 }
 
+export type EchoCommand = 'set_echo_baffle' | 'capture_echo_profile'
+const echoShapes = ['reflection', 'track_peak', 'unreadable'] as const
+
+export type StarlineEcho =
+  | {
+      role: 'a'
+      verified: boolean
+      commands: 'set_echo_baffle'[]
+      position: string
+      options: { position: string; label: string }[]
+      maintenance_hint: string | null
+    }
+  | {
+      role: 'b'
+      verified: boolean
+      commands: 'capture_echo_profile'[]
+      shape: (typeof echoShapes)[number]
+      readout: string
+      samples: number[] | null
+    }
+
 export interface LighthouseSignal {
   phase: (typeof signalPhases)[number]
   contrast_confirmed: boolean
@@ -110,6 +131,7 @@ export interface GameSnapshot extends SaveEntry {
     observations: { topic: string; text: string }[]
     lighthouse_signal?: LighthouseSignal
     lighthouse_tide?: LighthouseTide
+    starline_echo?: StarlineEcho
   }
   available_actions: Action[]
   presentation: {
@@ -258,6 +280,46 @@ function parseTide(value: unknown, role: SaveEntry['role']): LighthouseTide {
   }
 }
 
+function parseStarlineEcho(value: unknown, role: SaveEntry['role']): StarlineEcho {
+  const echo = object(value)
+  if (echo.role !== role || typeof echo.verified !== 'boolean') return invalidResponse()
+  if (role === 'a') {
+    if ('samples' in echo || 'shape' in echo || 'readout' in echo) return invalidResponse()
+    return {
+      role,
+      verified: echo.verified,
+      commands: list(echo.commands, (cmd) => (cmd === 'set_echo_baffle' ? cmd : invalidResponse())),
+      position: identifier(echo.position),
+      options: list(echo.options, (item) => {
+        const option = object(item)
+        return { position: identifier(option.position), label: text(option.label) }
+      }),
+      maintenance_hint: nullableText(echo.maintenance_hint),
+    }
+  }
+  if ('position' in echo || 'options' in echo || 'maintenance_hint' in echo)
+    return invalidResponse()
+  const shape = echoShapes.find((candidate) => candidate === echo.shape)
+  const samples =
+    echo.samples === null
+      ? null
+      : list(echo.samples, (item) => {
+          const sample = integer(item)
+          return sample <= 100 ? sample : invalidResponse()
+        })
+  if (!shape || (samples ? samples.length !== 9 : shape !== 'unreadable')) return invalidResponse()
+  return {
+    role,
+    verified: echo.verified,
+    commands: list(echo.commands, (cmd) =>
+      cmd === 'capture_echo_profile' ? cmd : invalidResponse(),
+    ),
+    shape,
+    samples,
+    readout: text(echo.readout),
+  }
+}
+
 export function parseGame(v: unknown): GameSnapshot {
   const r = object(v),
     entry = parseEntry(r),
@@ -354,6 +416,7 @@ export function parseGame(v: unknown): GameSnapshot {
               'clock_calibrated',
               'clock_repaired',
               'route_confirmed',
+              'echo_profile_verified',
               'track_scanned',
               'rail_installed',
               'signal_confirmed',
@@ -379,6 +442,9 @@ export function parseGame(v: unknown): GameSnapshot {
         : {}),
       ...(personal.lighthouse_tide !== undefined
         ? { lighthouse_tide: parseTide(personal.lighthouse_tide, entry.role) }
+        : {}),
+      ...(personal.starline_echo !== undefined
+        ? { starline_echo: parseStarlineEcho(personal.starline_echo, entry.role) }
         : {}),
       observations: list(personal.observations, (x) => {
         const o = object(x)

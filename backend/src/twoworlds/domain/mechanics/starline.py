@@ -28,7 +28,7 @@ def check_action(state: GameState, definition: ActionDefinition, args: dict) -> 
         raise DomainError("WRONG_TRACK")
 
 
-def _power(state: GameState) -> tuple[bool, bool, bool]:
+def power_settings(state: GameState) -> tuple[bool, bool, bool]:
     return tuple(
         state.device("power_panel", key) for key in ("engine", "sonar", "lamp")
     )
@@ -51,7 +51,7 @@ def observations(state: GameState, script: ScriptVersion) -> tuple[Observation, 
             )
             for role in ("a", "b")
         )
-    engine, sonar, lamp = _power(state)
+    engine, sonar, lamp = power_settings(state)
     b_power = Observation(
         audience="b",
         topic="power",
@@ -132,7 +132,7 @@ def observations(state: GameState, script: ScriptVersion) -> tuple[Observation, 
 
 
 def validate_invariants(state: GameState, script: ScriptVersion) -> None:
-    engine, sonar, lamp = _power(state)
+    engine, sonar, lamp = power_settings(state)
     scanned = state.fact("track_scanned")
     installed = state.fact("rail_installed")
     confirmed = state.fact("signal_confirmed")

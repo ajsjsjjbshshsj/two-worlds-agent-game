@@ -469,6 +469,67 @@ class LighthouseTideDefinition(ContentModel):
         return self
 
 
+EchoProfileShape = Literal["reflection", "track_peak", "unreadable"]
+
+
+EchoAmplitude = Annotated[StrictInt, Field(ge=0, le=100)]
+EchoSamples = tuple[
+    EchoAmplitude,
+    EchoAmplitude,
+    EchoAmplitude,
+    EchoAmplitude,
+    EchoAmplitude,
+    EchoAmplitude,
+    EchoAmplitude,
+    EchoAmplitude,
+    EchoAmplitude,
+]
+
+
+def classify_echo(samples: EchoSamples) -> EchoProfileShape:
+    if max(samples) < 25:
+        return "unreadable"
+    if samples[4] >= 75 and max(samples[:4] + samples[5:]) <= 35:
+        return "track_peak"
+    return "reflection"
+
+
+class EchoBaffleSetting(ContentModel):
+    position: Identifier
+    label: Text
+    shape: EchoProfileShape
+    readout: Text
+    samples: EchoSamples
+
+    @model_validator(mode="after")
+    def check_profile(self) -> Self:
+        if self.shape != classify_echo(self.samples):
+            raise ValueError("echo samples contradict their profile")
+        return self
+
+
+class StarlineEchoDefinition(ContentModel):
+    settings: Annotated[
+        tuple[EchoBaffleSetting, ...], Field(min_length=3, max_length=8)
+    ]
+    maintenance_hint: Text
+    unavailable_readout: Text
+    completion_text: Text
+
+    @model_validator(mode="after")
+    def check_settings(self) -> Self:
+        shapes = [setting.shape for setting in self.settings]
+        if (
+            len({setting.position for setting in self.settings}) != len(self.settings)
+            or set(shapes) != {"reflection", "track_peak", "unreadable"}
+            or shapes.count("track_peak") != 1
+        ):
+            raise ValueError(
+                "echo settings need distinct positions and one readable track peak"
+            )
+        return self
+
+
 class ScriptVersion(ContentModel):
     """一个不可变的剧本版本：所有声明在此汇总，引用完整性最后统一校验。"""
 
@@ -480,6 +541,9 @@ class ScriptVersion(ContentModel):
         default=None, exclude_if=lambda value: value is None
     )
     lighthouse_tide: LighthouseTideDefinition | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    starline_s02: StarlineEchoDefinition | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     initial_state: InitialState
@@ -522,4 +586,39 @@ class ScriptVersion(ContentModel):
                 "Lighthouse tide rules require L03 and the clock calibration fact"
             )
         validate_references(self)
+        if self.starline_s02 is not None:
+            self.check_starline_echo()
         return self
+
+    def check_starline_echo(self) -> None:
+        content = self.starline_s02
+        if (
+            self.metadata.id != "starline"
+            or self.puzzle_rules != "p0_v1"
+            or self.initial_state.scene_id != "survey"
+            or not any(
+                fact.id == "echo_profile_verified"
+                and fact.audience == "public"
+                and fact.initial_value is False
+                for fact in self.facts
+            )
+        ):
+            raise ValueError(
+                "S02 requires Starline P0 rules and an unfinished echo fact"
+            )
+        baffle = next((item for item in self.devices if item.id == "echo_baffle"), None)
+        if baffle is None or baffle.role != "a" or len(baffle.fields) != 1:
+            raise ValueError("S02 requires a station-owned echo baffle")
+        (position,) = baffle.fields
+        if (
+            position.id != "position"
+            or position.value_type != "string"
+            or set(position.choices) != {item.position for item in content.settings}
+            or any(
+                item.position == position.initial_value and item.shape == "track_peak"
+                for item in content.settings
+            )
+        ):
+            raise ValueError(
+                "echo profiles must cover the baffle settings from an unverified start"
+            )

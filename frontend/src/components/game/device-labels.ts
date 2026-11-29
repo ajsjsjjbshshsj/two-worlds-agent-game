@@ -5,6 +5,7 @@ const names: Record<string, string> = {
   power_router: '供电路由器',
   clock_box: '时钟箱',
   echo_gate: '回声闸',
+  echo_baffle: '吸声挡片',
   power_panel: '能源面板',
   engine: '列车引擎',
   sonar: '声呐',

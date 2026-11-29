@@ -36,6 +36,7 @@ MilestoneKind = Literal[
     "clock_calibrated",
     "clock_repaired",
     "route_confirmed",
+    "echo_profile_verified",
     "track_scanned",
     "rail_installed",
     "signal_confirmed",
@@ -47,6 +48,7 @@ _FACT_STEPS = {
     "clock_calibrated": "灯塔时钟已共同校准。",
     "clock_repaired": "灯塔时钟已修复。",
     "route_confirmed": "航道已共同验证。",
+    "echo_profile_verified": "列车端已复核轨道回声。",
     "track_scanned": "列车声呐已定位缺轨段。",
     "rail_installed": "站台导轨已安装。",
     "signal_confirmed": "列车信号已确认。",
@@ -127,6 +129,12 @@ def _public_observations(script: ScriptVersion) -> set[str]:
     }
 
 
+def _fact_text(script: ScriptVersion, kind: str) -> str:
+    if kind == "echo_profile_verified" and script.starline_s02 is not None:
+        return script.starline_s02.completion_text
+    return _FACT_STEPS[kind]
+
+
 def _timeline(history: PublicHistory, script: ScriptVersion) -> tuple[RecapStep, ...]:
     scenes = {item.id: item for item in script.scenes}
     clues = {item.id: item for item in script.clues if item.shareable}
@@ -151,7 +159,7 @@ def _timeline(history: PublicHistory, script: ScriptVersion) -> tuple[RecapStep,
             and item.kind in public_facts
             and not scene.terminal
         ):
-            text = _FACT_STEPS[item.kind]
+            text = _fact_text(script, item.kind)
         elif item.kind == "scene_entered" and item.subject_id in scene.next_scene_ids:
             target = scenes[item.subject_id]
             for condition in (*scene.completion_conditions, *target.entry_conditions):
@@ -242,7 +250,7 @@ def _public_record(event: DomainEvent, script: ScriptVersion):
             ):
                 if subject in _FACT_STEPS:
                     if event.value is True:
-                        return _FACT_STEPS[subject], subject
+                        return _fact_text(script, subject), subject
                     break
                 if subject == "completed" and event.value is not True:
                     break

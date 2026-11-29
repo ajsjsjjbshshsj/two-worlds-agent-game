@@ -34,21 +34,22 @@ def main():
     )
 
 
-def serve(scenario, version):
+def serve(scenario, version, *, story="lighthouse"):
 
     frontend = Path(__file__).resolve().parents[2] / "frontend"
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     ui = f"http://127.0.0.1:{port}"
-    with TemporaryDirectory(prefix="twoworlds-lighthouse-browser-") as directory:
+    with TemporaryDirectory(prefix="twoworlds-rule-browser-") as directory:
         root = Path(directory)
         env, api = config(
             root,
             "sqlite",
             origin=f"{ORIGIN},{ui}",
-            signal_content=version == "1.1.0",
-            tide_content=version == "1.2.0",
+            signal_content=story == "lighthouse" and version == "1.1.0",
+            tide_content=story == "lighthouse" and version == "1.2.0",
+            starline_echo_content=story == "starline" and version == "1.1.0",
         )
         with (
             server(root, env, api),
@@ -77,13 +78,13 @@ def serve(scenario, version):
 
 
 @contextmanager
-def game_pages(root, api, ui, version, *, mobile=False):
+def game_pages(root, api, ui, version, *, mobile=False, story="lighthouse"):
     with httpx.Client(base_url=api, trust_env=False) as http:
         game = Platform(http, lambda: None)
         a = register(http, root, unique_email(), "守灯人")
         b = register(http, root, unique_email(), "观测者")
         _, _, pair = game.pair(a=a, b=b)
-        save = game.save(a, pair, version=version)
+        save = game.save(a, pair, script=story, version=version)
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
@@ -105,7 +106,8 @@ def game_pages(root, api, ui, version, *, mobile=False):
             )
             page = context.new_page()
             page.goto(f"{ui}/saves/{save['id']}")
-            expect(page.get_by_role("heading", name="信号验证")).to_be_visible()
+            heading = "信号验证" if story == "lighthouse" else "把回声送出去"
+            expect(page.get_by_role("heading", name=heading)).to_be_visible()
             pages.append(page)
 
         try:

@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import SceneRenderer from '../src/components/game/SceneRenderer.vue'
 import ActionPanel from '../src/components/game/ActionPanel.vue'
 import TidePanel from '../src/components/game/TidePanel.vue'
+import StarlineEchoPanel from '../src/components/game/StarlineEchoPanel.vue'
 import { parseGame } from '../src/types/game'
 import { protectedImage } from '../src/services/media'
 import { game } from './game-fixture'
@@ -255,4 +256,72 @@ it('offers the server-authorized rescan and removes it when power is lost', asyn
   expect(w.text()).toContain('恢复供电后，请重新扫描')
   expect(w.text()).not.toContain('我的沿岸测量')
   w.unmount()
+})
+
+const echoStation = {
+  role: 'a',
+  verified: false,
+  commands: ['set_echo_baffle'],
+  position: 'stowed',
+  options: [
+    { position: 'stowed', label: '收起' },
+    { position: 'angled', label: '转动' },
+  ],
+  maintenance_hint: '本人检修记录',
+}
+const echoTrain = {
+  role: 'b',
+  verified: false,
+  commands: ['capture_echo_profile'],
+  shape: 'reflection',
+  samples: [5, 25, 50, 65, 66, 45, 35, 15, 7],
+  readout: '宽散反射，暂时无法复核',
+}
+function echoSnapshot(role: 'a' | 'b', starline_echo: Record<string, unknown>) {
+  const base = game()
+  return parseGame({ ...base, role, personal: { ...base.personal, starline_echo } }).personal
+    .starline_echo!
+}
+
+it('offers the station only its server-approved baffle choices', async () => {
+  const echo = echoSnapshot('a', echoStation)
+  const panel = mount(StarlineEchoPanel, { props: { echo, disabled: false } })
+  expect(panel.findAll('button').map((x) => x.text())).toEqual(['收起', '转动'])
+  expect(panel.get('button[aria-pressed="true"]').text()).toBe('收起')
+  await panel.findAll('button')[1]!.trigger('click')
+  expect(panel.emitted('command')).toEqual([['set_echo_baffle', 'angled']])
+  expect(panel.find('.echo-profile').exists()).toBe(false)
+  panel.unmount()
+})
+
+it('draws the train’s projected samples and restores verification without exposing the baffle', async () => {
+  const panel = mount(StarlineEchoPanel, {
+    props: { echo: echoSnapshot('b', echoTrain), disabled: false },
+  })
+  expect(panel.findAll('.echo-profile span')).toHaveLength(9)
+  expect(panel.text()).toContain('宽散反射')
+  expect(panel.text()).not.toContain('本人检修记录')
+  await panel.get('button').trigger('click')
+  expect(panel.emitted('command')).toEqual([['capture_echo_profile']])
+  await panel.setProps({
+    echo: echoSnapshot('b', {
+      ...echoTrain,
+      verified: true,
+      commands: [],
+      shape: 'unreadable',
+      samples: null,
+      readout: '当前回波不可读',
+    }),
+  })
+  expect(panel.text()).toContain('轨道回声已复核')
+  expect(panel.text()).toContain('当前回波不可读')
+  expect(panel.find('button').exists()).toBe(false)
+  panel.unmount()
+})
+
+it('rejects partner echo fields, forged commands and malformed samples', () => {
+  expect(() => echoSnapshot('a', { ...echoStation, samples: echoTrain.samples })).toThrow()
+  expect(() => echoSnapshot('b', { ...echoTrain, position: 'stowed' })).toThrow()
+  expect(() => echoSnapshot('b', { ...echoTrain, commands: ['set_echo_baffle'] })).toThrow()
+  expect(() => echoSnapshot('b', { ...echoTrain, samples: [999] })).toThrow()
 })

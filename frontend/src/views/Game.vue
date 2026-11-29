@@ -8,6 +8,7 @@ import ActionPanel from '../components/game/ActionPanel.vue'
 import Device from '../components/game/Device.vue'
 import SignalPanel from '../components/game/SignalPanel.vue'
 import TidePanel from '../components/game/TidePanel.vue'
+import StarlineEchoPanel from '../components/game/StarlineEchoPanel.vue'
 import { useGameStore } from '../stores/game'
 import { useIdentityStore } from '../stores/identity'
 const route = useRoute(),
@@ -150,6 +151,12 @@ function discardOriginal() {
         :role="game.snapshot.role"
         :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
         @command="game.submitTide"
+      />
+      <StarlineEchoPanel
+        v-if="game.snapshot.personal.starline_echo"
+        :echo="game.snapshot.personal.starline_echo"
+        :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
+        @command="game.submitEcho"
       />
       <div class="game-columns">
         <ActionPanel
