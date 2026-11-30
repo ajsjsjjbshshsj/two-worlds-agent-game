@@ -9,7 +9,13 @@ import {
   WebGLRenderer,
 } from 'three'
 import type { loadStation, StationDevice, StationView } from '../scenes/starline'
-import { chooseQuality, pixelRatio, qualityProfiles, watchFrameBudget } from './quality'
+import {
+  chooseQuality,
+  frameScheduler,
+  pixelRatio,
+  qualityProfiles,
+  watchFrameBudget,
+} from './quality'
 
 export function mountStation(
   canvas: HTMLCanvasElement,
@@ -39,7 +45,7 @@ export function mountStation(
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   const point = station.lightingOrigin.clone()
   const lookAt = station.target.clone()
-  let nextFrame = 0
+  const schedule = frameScheduler()
   function draw(time: number) {
     if (document.hidden) return
     key.intensity = 2.35 + (time && !reduced.matches ? Math.sin(time / 970) * profile.flicker : 0)
@@ -55,14 +61,16 @@ export function mountStation(
       camera.position.x += Math.sin(time / 7000) * 0.018
     camera.lookAt(lookAt)
     renderer.render(scene, camera)
+    const { calls, triangles } = renderer.info.render
+    if (canvas.dataset.drawCalls !== String(calls)) canvas.dataset.drawCalls = String(calls)
+    if (canvas.dataset.triangles !== String(triangles)) canvas.dataset.triangles = String(triangles)
     for (const { id, position } of station.anchors) {
       point.copy(position).project(camera)
       place(id, (1 + point.x) * 50, (1 - point.y) * 50)
     }
   }
   function tick(time: number) {
-    if (time + 1 < nextFrame) return
-    nextFrame = time + profile.frameMs
+    if (document.hidden || reduced.matches || !schedule.due(time, profile.frameMs)) return
     const before = budget.tier
     if (budget.sample(time) !== before) {
       resize()
@@ -86,7 +94,7 @@ export function mountStation(
   }
   function animate() {
     budget.reset()
-    nextFrame = 0
+    schedule.reset()
     renderer.setAnimationLoop(
       document.hidden || reduced.matches || budget.tier === 'static' ? null : tick,
     )

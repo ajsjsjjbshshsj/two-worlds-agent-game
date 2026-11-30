@@ -4,6 +4,8 @@ import platformUrl from '../assets/starline/survey_a.glb?url'
 import cabUrl from '../assets/starline/survey_b.glb?url'
 import type { GameSnapshot } from '../../types/game'
 
+// Both GLBs are public downloads. Role selection only chooses the backdrop.
+// Private clues and live readings must come from the authorized game projection.
 export const stationDevices = {
   echo_gate: '查看回声闸',
   platform: '查看站台道岔',

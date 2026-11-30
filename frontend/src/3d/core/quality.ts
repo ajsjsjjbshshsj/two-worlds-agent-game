@@ -35,15 +35,43 @@ export function pixelRatio(
   return Math.min(profile.dpr, dpr, Math.sqrt(profile.pixels / (width * height)))
 }
 
+export function frameScheduler() {
+  // Common RAF timestamps are quantized. The tolerance applies to the deadline,
+  // so early callbacks do not shift the schedule on later refreshes.
+  const toleranceMs = 0.5
+  let origin: number | undefined
+  let lastTime = -Infinity
+  let nextFrame = 0
+  return {
+    reset() {
+      origin = undefined
+      lastTime = -Infinity
+      nextFrame = 0
+    },
+    due(time: number, frameMs: number) {
+      if (origin === undefined || time < lastTime) {
+        origin = time
+        nextFrame = 0
+      }
+      lastTime = time
+      const scheduled = Math.floor((time - origin + toleranceMs) / frameMs)
+      if (scheduled < nextFrame) return false
+      // Consume all expired deadlines, allowing at most one draw per RAF.
+      nextFrame = scheduled + 1
+      return true
+    },
+  }
+}
+
 export function watchFrameBudget(initial: Quality) {
   let tier: RenderTier = initial
   let slowWindows = 0
   let start: number | undefined
   let last: number | undefined
-  let times: number[] = []
+  let intervals = 0
   function reset() {
     start = last = undefined
-    times = []
+    intervals = 0
     slowWindows = 0
   }
   return {
@@ -53,14 +81,17 @@ export function watchFrameBudget(initial: Quality) {
     },
     sample(time: number): RenderTier {
       if (tier === 'static') return tier
-      start ??= time
-      if (last !== undefined) times.push(time - last)
+      // Suspended RAF streams can jump even without a visibility event.
+      if (last !== undefined && (time < last || time - last >= 1000)) reset()
+      if (start === undefined) start = time
+      else intervals++
       last = time
-      if (time - start < 5000) return tier
-      times.sort((a, b) => a - b)
-      const p95 = times[Math.ceil(times.length * 0.95) - 1] ?? 0
-      slowWindows = p95 > qualityProfiles[tier].frameMs * 1.35 ? slowWindows + 1 : 0
-      times = []
+      const elapsed = time - start
+      if (elapsed < 5000) return tier
+      // Present intervals naturally alternate between adjacent refresh multiples
+      // at rates such as 75 Hz. Measure sustained throughput, not their p95.
+      slowWindows = elapsed / intervals > qualityProfiles[tier].frameMs * 1.35 ? slowWindows + 1 : 0
+      intervals = 0
       start = time
       if (slowWindows === 2) {
         tier = nextTier[tier]

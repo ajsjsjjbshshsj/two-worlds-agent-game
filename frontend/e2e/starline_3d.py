@@ -78,10 +78,13 @@ def run():
                 save["personal"]["devices"]["platform"] = {}
             page.route("**/api/me", lambda route: route.fulfill(json=fixture["me"]))
             page.route("**/api/saves/save_one", lambda route: route.fulfill(json=save))
-            page.route_web_socket(
-                "**/api/ws/saves/*",
-                lambda ws: ws.send(json.dumps({"type": "snapshot", "save": save})),
-            )
+            sockets = []
+
+            def seed_socket(ws):
+                sockets.append(ws)
+                ws.send(json.dumps({"type": "snapshot", "save": save}))
+
+            page.route_web_socket("**/api/ws/saves/*", seed_socket)
             url = base + "/saves/save_one"
             page.goto(url)
             expect(page.locator("#game-scene")).to_be_visible()
@@ -161,13 +164,12 @@ def run():
                     """(canvas, seconds) => new Promise(resolve => {
                   const gl=canvas.getContext('webgl2'), times=[], calls=[], refresh=[];
                   const tiers={};
-                  let count=0, triangles=0, peakTriangles=0, lastDraw, lastRefresh, losses=0;
+                  let count=0, peakTriangles=0, peakCalls=0, lastDraw, lastRefresh, losses=0;
                   const loss=()=>losses++;
                   canvas.addEventListener('webglcontextlost', loss);
                   const draw=gl.drawElements;
                   gl.drawElements=function(...args){
                     count++;
-                    if(args[0]===gl.TRIANGLES) triangles+=args[1]/3;
                     return draw.apply(this,args)
                   };
                   const start=performance.now();
@@ -178,8 +180,9 @@ def run():
                       if(lastDraw!==undefined) times.push(t-lastDraw);
                       lastDraw=t;calls.push(count);
                     }
-                    peakTriangles=Math.max(peakTriangles,triangles);
-                    count=triangles=0;
+                    peakTriangles=Math.max(peakTriangles,Number(canvas.dataset.triangles));
+                    peakCalls=Math.max(peakCalls,Number(canvas.dataset.drawCalls));
+                    count=0;
                     tiers[canvas.dataset.quality] = (tiers[canvas.dataset.quality] ?? 0) + 1;
                     if(t-start<seconds*1000) return requestAnimationFrame(sample);
                     gl.drawElements=draw;canvas.removeEventListener('webglcontextlost',loss);
@@ -187,7 +190,7 @@ def run():
                     refresh.sort((a,b)=>a-b);
                     resolve({frames:calls.length,p95_ms:times[Math.ceil(times.length*.95)-1] ?? null,
                         raf_p95_ms:refresh[Math.ceil(refresh.length*.95)-1] ?? null,
-                        peak_draw_calls:Math.max(0,...calls),peak_triangles:peakTriangles,
+                        peak_draw_calls:peakCalls,peak_triangles:peakTriangles,
                         losses,tiers,final_quality:canvas.dataset.quality});
                   }
                   requestAnimationFrame(sample)
@@ -195,6 +198,8 @@ def run():
                     int(os.environ.get("SAMPLE_SECONDS", "3")),
                 )
                 assert metrics["peak_draw_calls"] > 0 and metrics["losses"] == 0
+                assert metrics["peak_draw_calls"] <= 30, metrics
+                assert 0 < metrics["peak_triangles"] <= 30_000, metrics
                 results.append(
                     dict(
                         role=role,
@@ -226,11 +231,24 @@ def run():
                 )
                 hotspot.click()
                 expect(page.locator("#device-echo_gate")).to_be_focused()
+                before = canvas.screenshot()
+                save["version"] = 8
+                save["presentation"]["visual_state"] = [
+                    {"id": "gate_position", "value": "east"},
+                    {"id": "rail_connected", "value": True},
+                ]
+                sockets[-1].send(json.dumps({"type": "snapshot", "save": save}))
+                expect(page.locator('[data-test="save-entry"]')).to_contain_text(
+                    "进度 8"
+                )
+                expect(canvas).to_have_attribute("data-quality", "static")
+                assert before != canvas.screenshot()
                 page.emulate_media(reduced_motion="reduce")
+                save["presentation"]["visual_state"] = []
                 page.goto(url + "?preview=3d")
             expect(hotspot).to_be_visible()
             original = canvas.screenshot()
-            save["version"] = 8
+            save["version"] = 9
             save["presentation"]["visual_state"] = [
                 {"id": "gate_position", "value": "east"}
                 if role == "a"
@@ -240,7 +258,7 @@ def run():
             page.reload()
             expect(hotspot).to_be_visible()
             assert original != canvas.screenshot()
-            save.update(scene_id="boarding", version=9)
+            save.update(scene_id="boarding", version=10)
             save["presentation"]["visual_state"] = [
                 {"id": "rail_connected", "value": True}
             ]

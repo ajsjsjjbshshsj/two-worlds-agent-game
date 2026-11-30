@@ -8,12 +8,78 @@ import { disposeModel, starlineView } from '../src/3d/scenes/starline'
 import CutscenePreview from '../src/3d/cutscenes/CutscenePreview.vue'
 import {
   chooseQuality,
+  frameScheduler,
   pixelRatio,
   qualityProfiles,
   watchFrameBudget,
 } from '../src/3d/core/quality'
 import { parseGame } from '../src/types/game'
 import { game } from './game-fixture'
+import { inspectStationGlb, rejectPrivateMetadata } from './starline-glb-audit'
+
+it.each([60, 75, 90, 120, 144])('keeps 60/30 FPS without downgrading on a %i Hz RAF', (hz) => {
+  for (const tier of ['pc-high', 'pc-standard', 'mobile-standard', 'mobile-low'] as const) {
+    const { frameMs } = qualityProfiles[tier]
+    const schedule = frameScheduler()
+    const budget = watchFrameBudget(tier)
+    let draws = 0
+    const duration = 120
+    for (let i = 0; i < hz * duration; i++) {
+      const time = Math.round((374.2 + (i * 1000) / hz) * 10) / 10
+      if (schedule.due(time, frameMs)) {
+        draws++
+        budget.sample(time)
+      }
+    }
+    expect(Math.abs(draws - (duration * 1000) / frameMs)).toBeLessThanOrEqual(1)
+    expect(budget.tier).toBe(tier)
+  }
+})
+
+it('drops missed deadlines, handles clock discontinuities, and resets for a changed tier', () => {
+  const schedule = frameScheduler()
+  const budget = watchFrameBudget('pc-high')
+  const frameMs = qualityProfiles['pc-high'].frameMs
+  expect(schedule.due(100, frameMs)).toBe(true)
+  expect(schedule.due(104, frameMs)).toBe(false)
+  const suspendedTime = 6 * 60 * 60 * 1000
+  expect(schedule.due(suspendedTime, frameMs)).toBe(true)
+  expect(schedule.due(suspendedTime + 1, frameMs)).toBe(false)
+  expect(schedule.due(10, frameMs)).toBe(true)
+  expect(schedule.due(11, frameMs)).toBe(false)
+  schedule.reset()
+  const mobileMs = qualityProfiles['mobile-low'].frameMs
+  expect(schedule.due(11, mobileMs)).toBe(true)
+  expect(schedule.due(35, mobileMs)).toBe(false)
+  expect(schedule.due(45, mobileMs)).toBe(true)
+  for (let time = 0; time <= 5100; time += 50) budget.sample(time)
+  expect(budget.sample(suspendedTime)).toBe('pc-high')
+  for (let time = suspendedTime + 50; time <= suspendedTime + 5100; time += 50) budget.sample(time)
+  expect(budget.tier).toBe('pc-high')
+})
+
+// These fingerprints approve the reviewed public bytes, independently of the export manifest.
+// A new export requires reviewing the scene, pixels and metadata before changing this list.
+it.each([
+  ['a', 'de80cfb6880b8e71e65dcfbaaf378c4a29441be83055e0b926ad08405656cc13'],
+  ['b', '66d36abcf6c00a73e42f0a0784e037207bba6d72fbb4b5f6fe950655e97f7290'],
+])('checks public GLB %s metadata, reviewed bytes and low-power budgets', (role, reviewedHash) => {
+  const bytes = readFileSync(resolve('src/3d/assets/starline', `survey_${role}.glb`))
+  const { triangles, textureBytes } = inspectStationGlb(bytes)
+  expect(triangles).toBeGreaterThan(0)
+  expect(triangles).toBeLessThanOrEqual(30_000)
+  expect(textureBytes).toBeGreaterThan(0)
+  expect(textureBytes).toBeLessThanOrEqual(24 * 1024 ** 2)
+  expect(createHash('sha256').update(bytes).digest('hex')).toBe(reviewedHash)
+})
+
+it('rejects hidden JSON channels anywhere, including inside arrays', () => {
+  expect(() => rejectPrivateMetadata({ nodes: [{ extras: { note: 'fixture' } }] })).toThrow(
+    'extras',
+  )
+  expect(() => rejectPrivateMetadata({ animations: [{ name: 'fixture' }] })).toThrow('animations')
+  expect(() => rejectPrivateMetadata({ images: [{ uri: 'fixture.png' }] })).toThrow('uri')
+})
 
 it('keeps the original sources and verifies every tracked R1 asset', () => {
   const project = resolve('..')

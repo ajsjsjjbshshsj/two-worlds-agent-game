@@ -1,0 +1,77 @@
+[
+  {
+    "role": "a",
+    "viewport": "desktop",
+    "initial_quality": "pc-high",
+    "browser": "158.0.4370.45",
+    "adapter": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "interactive_ms": 408,
+    "frames": 2686,
+    "p95_ms": 40,
+    "raf_p95_ms": 20,
+    "peak_draw_calls": 23,
+    "peak_triangles": 14270,
+    "losses": 0,
+    "tiers": {
+      "pc-high": 227,
+      "pc-standard": 341,
+      "mobile-low": 13717
+    },
+    "final_quality": "mobile-low"
+  },
+  {
+    "role": "a",
+    "viewport": "portrait",
+    "initial_quality": "mobile-low",
+    "browser": "158.0.4370.45",
+    "adapter": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "interactive_ms": 393,
+    "frames": 2700,
+    "p95_ms": 33.5,
+    "raf_p95_ms": 20,
+    "peak_draw_calls": 17,
+    "peak_triangles": 10394,
+    "losses": 0,
+    "tiers": {
+      "mobile-low": 15680
+    },
+    "final_quality": "mobile-low"
+  },
+  {
+    "role": "b",
+    "viewport": "desktop",
+    "initial_quality": "pc-standard",
+    "browser": "158.0.4370.45",
+    "adapter": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "interactive_ms": 402,
+    "frames": 2652,
+    "p95_ms": 39.90000000000009,
+    "raf_p95_ms": 23.39999999999418,
+    "peak_draw_calls": 19,
+    "peak_triangles": 10194,
+    "losses": 0,
+    "tiers": {
+      "pc-standard": 242,
+      "mobile-low": 11489
+    },
+    "final_quality": "mobile-low"
+  },
+  {
+    "role": "b",
+    "viewport": "portrait",
+    "initial_quality": "mobile-standard",
+    "browser": "158.0.4370.45",
+    "adapter": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "interactive_ms": 369,
+    "frames": 2701,
+    "p95_ms": 34.69999999999709,
+    "raf_p95_ms": 26.69999999999709,
+    "peak_draw_calls": 19,
+    "peak_triangles": 10194,
+    "losses": 0,
+    "tiers": {
+      "mobile-standard": 10241
+    },
+    "final_quality": "mobile-standard"
+  }
+]
