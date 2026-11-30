@@ -30,7 +30,6 @@ it.each(['logout', 'reset', 'expire'] as const)(
     fetch
       .mockResolvedValueOnce(json(gameResult))
       .mockResolvedValueOnce(json(invitation))
-      .mockResolvedValueOnce(json([pairA]))
       .mockResolvedValueOnce(json([script]))
       .mockResolvedValueOnce(json([summary]))
     await game.load('save_one')

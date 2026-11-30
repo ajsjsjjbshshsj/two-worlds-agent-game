@@ -53,9 +53,14 @@ def join_pair(
     return JoinedPairView(id=result.id)
 
 
-@router.get("/api/pairs", response_model=list[PairSummary])
+@router.get("/api/pairs", response_model=list[PairSummary] | JoinedPairView | None)
 def list_pairs(request: Request, identity: Authenticated = Depends(current_identity)):
+    service = request.app.state.pair_service
+    token = request.headers.get("X-Pair-Invite")
+    if token is not None:
+        joined = service.joined_with_invite(identity.account.id, token)
+        return JoinedPairView(id=joined.id) if joined else None
     return [
         PairSummary(id=pair.id, role=pair.role, member_count=pair.member_count)
-        for pair in request.app.state.pair_service.list_pairs(identity.account.id)
+        for pair in service.list_pairs(identity.account.id)
     ]

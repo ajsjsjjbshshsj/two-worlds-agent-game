@@ -1,16 +1,46 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import SpaceShell from '../components/SpaceShell.vue'
 import InvitePanel from '../components/InvitePanel.vue'
 import { usePairsStore } from '../stores/pairs'
+import { useIdentityStore } from '../stores/identity'
 const pairs = usePairsStore(),
   route = useRoute()
 const pair = computed(() => pairs.pairs.find((p) => p.id === route.params.pairId))
+const identity = useIdentityStore()
 watch(
-  () => route.params.pairId,
-  () => {
-    void pairs.load()
+  [() => route.params.pairId, () => identity.sessionGeneration],
+  ([id]) => {
+    if (!pairs.takeConfirmedEntry(String(id))) void pairs.load()
+  },
+  { immediate: true },
+)
+const foreground = ref(!document.hidden)
+function visibilityChanged() {
+  foreground.value = !document.hidden
+}
+onMounted(() => document.addEventListener('visibilitychange', visibilityChanged))
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', visibilityChanged))
+watch(
+  () =>
+    foreground.value && pair.value?.role === 'a' && pair.value.member_count === 1
+      ? pair.value.id
+      : null,
+  (id, _, cleanup) => {
+    if (!id) return
+    let stopped = false,
+      delay = 2000
+    let timer = window.setTimeout(check, delay)
+    cleanup(() => {
+      stopped = true
+      window.clearTimeout(timer)
+    })
+    async function check() {
+      if (!pairs.busy && !pairs.loading)
+        delay = (await pairs.load()) ? 2000 : Math.min(delay * 2, 16000)
+      if (!stopped) timer = window.setTimeout(check, delay)
+    }
   },
   { immediate: true },
 )
@@ -29,8 +59,8 @@ watch(
     </div>
     <p v-if="pairs.error" class="error" role="alert">{{ pairs.error.message }}</p>
     <p v-if="pairs.notice" class="notice" role="status">{{ pairs.notice }}</p>
-    <p v-if="pairs.loading" role="status">正在读取房间…</p>
-    <template v-else-if="pair"
+    <p v-if="pairs.loading && !pair" role="status">正在读取房间…</p>
+    <template v-if="pair"
       ><div class="room-actions">
         <section class="resource-panel">
           <p class="identifier">{{ pair.id }}</p>
@@ -39,7 +69,11 @@ watch(
             <span>A</span><span :class="{ occupied: pair.member_count === 2 }">B</span>
           </div>
           <p>你的角色 {{ pair.role.toUpperCase() }} · {{ pair.member_count }} / 2 人已加入</p>
-          <p class="help">成员状态来自最近一次读取，不代表在线。搭档加入后，请手动刷新。</p>
+          <p class="help">
+            {{
+              pair.member_count === 1 ? '等待期间自动检查搭档是否加入。' : '两位成员均已加入房间。'
+            }}成员数表示房间席位，与在线状态无关。
+          </p>
           <RouterLink class="action-link" :to="'/pairs/' + pair.id + '/library'"
             >进入剧本书架 →</RouterLink
           >
@@ -51,7 +85,7 @@ watch(
         </section>
       </div></template
     >
-    <p v-else-if="!pairs.error" class="empty-state" role="status">
+    <p v-else-if="!pairs.loading && !pairs.error" class="empty-state" role="status">
       房间不存在或你无权访问。请返回自己的房间列表。
     </p>
   </SpaceShell>

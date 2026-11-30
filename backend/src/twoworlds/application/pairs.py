@@ -185,6 +185,18 @@ class PairService:
         raise PairError("CONCURRENT_UPDATE")
 
     @_storage_errors
+    def joined_with_invite(self, actor_id: str, invite_token: str) -> PairInfo | None:
+        """Read back only an already occupied B seat. Never claim or disclose a vacant seat."""
+        try:
+            digest = digest_secret(invite_token, "invite")
+        except ValueError:
+            return None
+        pair = self._repository.get_pair_by_invite_digest(digest)
+        return (
+            self._info(pair, actor_id) if pair and pair.member_b == actor_id else None
+        )
+
+    @_storage_errors
     def list_pairs(self, actor_id: str) -> tuple[PairInfo, ...]:
         return tuple(
             self._info(pair, actor_id)

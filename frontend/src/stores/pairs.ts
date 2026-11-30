@@ -21,11 +21,15 @@ export const usePairsStore = defineStore('pairs', () => {
   let epoch = 0,
     listRequest = 0,
     sessionAccount = identity.account?.id
+  let confirmedEntry: string | null = null
+  const confirmingJoin = ref(false)
   watch(
     () => identity.sessionGeneration,
     () => {
       epoch++
       listRequest++
+      confirmedEntry = null
+      confirmingJoin.value = false
       pairs.value = []
       invitation.value = null
       error.value = null
@@ -42,6 +46,7 @@ export const usePairsStore = defineStore('pairs', () => {
   )
   function captureInvite(fragment = window.location.hash) {
     if (!fragment.startsWith('#invite=')) return
+    confirmingJoin.value = false
     window.history.replaceState(
       window.history.state,
       '',
@@ -58,7 +63,10 @@ export const usePairsStore = defineStore('pairs', () => {
   }
   function fail(cause: unknown) {
     const problem = cause instanceof ApiError ? cause : new ApiError(0, 'NETWORK_ERROR', true)
-    if (problem.status === 401) identity.expireSession()
+    if (problem.status === 401) {
+      identity.expireSession()
+      return
+    }
     error.value = { code: problem.code, message: problem.message }
   }
   async function load() {
@@ -79,12 +87,25 @@ export const usePairsStore = defineStore('pairs', () => {
           )
         )
           invitation.value = null
+        return true
       }
     } catch (cause) {
       if (current === epoch && request === listRequest) fail(cause)
     } finally {
       if (current === epoch && request === listRequest) loading.value = false
     }
+  }
+  function remember(pair: PairSummary) {
+    listRequest++
+    loading.value = false
+    pairs.value = [...pairs.value.filter((item) => item.id !== pair.id), pair].sort((a, b) =>
+      a.id.localeCompare(b.id),
+    )
+  }
+  function takeConfirmedEntry(id: string) {
+    const matches = confirmedEntry === id
+    confirmedEntry = null
+    return matches
   }
   async function issue(id?: string) {
     if (!identity.authenticated || busy.value) return null
@@ -97,10 +118,12 @@ export const usePairsStore = defineStore('pairs', () => {
     try {
       const result = id ? await pairApi.refresh(id) : await pairApi.create()
       if (current !== epoch) return null
+      if (id && pairs.value.some((pair) => pair.id === id && pair.member_count === 2)) return id
       invitation.value = result
       notice.value = id ? '新邀请已生成，旧链接已失效。' : '房间已创建，请把邀请链接交给搭档。'
-      await load()
-      return current === epoch ? result.id : null
+      remember({ id: result.id, role: 'a', member_count: 1 })
+      if (!id) confirmedEntry = result.id
+      return result.id
     } catch (cause) {
       if (current === epoch) {
         fail(cause)
@@ -115,17 +138,55 @@ export const usePairsStore = defineStore('pairs', () => {
   }
   async function join() {
     if (!identity.authenticated || busy.value || !incoming.value) return null
-    const current = epoch
+    const current = epoch,
+      token = incoming.value
+    const active = () => current === epoch && token === incoming.value && identity.authenticated
+    function joined(id: string) {
+      remember({ id, role: 'b', member_count: 2 })
+      confirmedEntry = id
+      incoming.value = ''
+      confirmingJoin.value = false
+      notice.value = '加入成功，双方已就位。'
+      return id
+    }
+    async function confirm() {
+      const match = await pairApi.confirmJoin(token)
+      if (!active()) return null
+      if (match) return joined(match.id)
+      confirmingJoin.value = false
+      notice.value = '尚未确认加入目标房间。可使用当前身份和原邀请再次连接。'
+      return null
+    }
     busy.value = true
     error.value = null
     try {
-      const result = await pairApi.join(incoming.value)
-      if (current !== epoch) return null
-      incoming.value = ''
-      await load()
-      return current === epoch ? result.id : null
+      if (confirmingJoin.value) {
+        notice.value = '正在确认加入结果…'
+        return await confirm()
+      }
+      notice.value = '正在连接房间…'
+      try {
+        const result = await pairApi.join(token)
+        return active() ? joined(result.id) : null
+      } catch (cause) {
+        if (!active()) return null
+        if (
+          cause instanceof ApiError &&
+          cause.status > 0 &&
+          cause.status < 500 &&
+          cause.code !== 'INVALID_RESPONSE'
+        )
+          throw cause
+        confirmingJoin.value = true
+        notice.value = '网络不稳定，正在确认房间状态…'
+        return await confirm()
+      }
     } catch (cause) {
-      if (current === epoch) fail(cause)
+      if (active()) {
+        fail(cause)
+        if (current === epoch)
+          notice.value = confirmingJoin.value ? '加入结果尚未确认，请恢复连接后核对原邀请。' : ''
+      }
       return null
     } finally {
       if (current === epoch) busy.value = false
@@ -139,6 +200,8 @@ export const usePairsStore = defineStore('pairs', () => {
     notice,
     loading,
     busy,
+    confirmingJoin,
+    takeConfirmedEntry,
     hasIncomingInvite: computed(() => !!incoming.value),
     captureInvite,
     load,

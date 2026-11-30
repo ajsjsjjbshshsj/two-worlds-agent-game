@@ -57,6 +57,7 @@ export interface RequestOptions {
   method?: 'GET' | 'POST' | 'DELETE'
   body?: unknown
   privateSession?: boolean
+  pairInvite?: string
   expectedStatus?: 200 | 202 | 204
   query?: { pair_id: string }
   signal?: AbortSignal
@@ -143,6 +144,11 @@ export function createHttpClient(options: { baseUrl?: string; timeoutMs?: number
     let status = 0
     try {
       const headers = new Headers({ Accept: 'application/json' })
+      if (request.pairInvite !== undefined) {
+        if (path !== '/api/pairs' || (request.method ?? 'GET') !== 'GET' || !request.privateSession)
+          throw new ApiError(0, 'INVALID_REQUEST', false)
+        headers.set('X-Pair-Invite', request.pairInvite)
+      }
       if (request.body !== undefined) headers.set('Content-Type', 'application/json')
       const response = await fetch(base + path + query, {
         method: request.method ?? 'GET',
