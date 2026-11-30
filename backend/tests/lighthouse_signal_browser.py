@@ -98,8 +98,10 @@ def game_pages(
         save = game.save(a, pair, script=story, version=version)
 
     with sync_playwright() as playwright:
+        executable = os.environ.get("CHROMIUM_PATH")
         browser = playwright.chromium.launch(
-            executable_path=os.environ.get("CHROMIUM_PATH"),
+            executable_path=executable,
+            channel="chromium" if preview and not executable else None,
             args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
             if preview
             else [],

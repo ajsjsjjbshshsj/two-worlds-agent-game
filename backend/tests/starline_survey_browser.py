@@ -58,7 +58,8 @@ def play_live(root, api, ui):
         for page in pages:
             expect(page.locator("canvas[data-engine]")).to_be_visible()
             page.wait_for_function(
-                "() => window.starlineSockets.some(s => s.readyState === WebSocket.OPEN)"
+                "() => window.starlineSockets.some(s => s.readyState === WebSocket.OPEN)",
+                polling=100,
             )
         exercise_survey(pages, both_see, live=True)
 
@@ -70,6 +71,20 @@ def exercise_survey(pages, both_see, *, live=False):
 
     def press(panel, text):
         panel.get_by_role("button", name=text, exact=True).click()
+
+    def reject(page, panel, label, code, message):
+        if not live:
+            press(panel, label)
+            expect(page.get_by_text(message, exact=False)).to_be_visible()
+            return
+        # A periodic snapshot read can clear the UI alert. Assert the actual
+        # rejection in the live run, alongside the original 2D UI assertions.
+        with page.expect_response(
+            lambda r: r.request.method == "POST" and r.url.endswith("/commands")
+        ) as result:
+            press(panel, label)
+        response = result.value
+        assert not response.ok and response.json()["error"]["code"] == code
 
     canvases = [page.locator("canvas[data-engine]") for page in pages]
     statuses = [page.locator(".station-status") for page in pages]
@@ -92,7 +107,9 @@ def exercise_survey(pages, both_see, *, live=False):
             expect(status).to_have_attribute("data-survey-phase", expected)
 
     def cue(page, name):
-        page.wait_for_function("(name) => window.starlineCues.includes(name)", arg=name)
+        page.wait_for_function(
+            "(name) => window.starlineCues.includes(name)", arg=name, polling=100
+        )
 
     def pixels(canvas):
         # Capture the rendered WebGL pixels without scrolling the player or
@@ -111,8 +128,13 @@ def exercise_survey(pages, both_see, *, live=False):
     see(4)
     if live:
         # A real rejected sample cannot alter the public status or cue log.
-        press(train, "采集回声轮廓")
-        expect(train.get_by_text("宽散反射掩盖了轨道回声", exact=False)).to_be_visible()
+        reject(
+            train,
+            train,
+            "采集回声轮廓",
+            "ECHO_PROFILE_REFLECTION",
+            "宽散反射掩盖了轨道回声",
+        )
         see(4)
         for page, status in zip(pages, statuses, strict=True):
             expect(status).to_have_attribute("data-echo-verified", "false")
@@ -148,8 +170,7 @@ def exercise_survey(pages, both_see, *, live=False):
         phase("collecting")
         cue(train, "batch")
     expect(b.get_by_role("button", name="桥侧锚点")).to_have_count(0)
-    press(b, "近端反光")
-    expect(train.get_by_text("近端反光使读数不可用", exact=False)).to_be_visible()
+    reject(train, b, "近端反光", "TRACK_SAMPLE_UNREADABLE", "近端反光使读数不可用")
     see(7)
     press(b, "近端锚点")
     see(8)
@@ -159,8 +180,9 @@ def exercise_survey(pages, both_see, *, live=False):
     expect(b.get_by_text("近端候选", exact=False)).to_be_visible()
     expect(a.get_by_text("bridge_1", exact=False)).to_have_count(0)
     expect(b.get_by_role("button", name="桥侧锚点")).to_have_count(0)
-    press(a, "候车窗反光点")
-    expect(station.get_by_text("该标记不适合作参照", exact=False)).to_be_visible()
+    reject(
+        station, a, "候车窗反光点", "TRACK_REFERENCE_UNSUITABLE", "该标记不适合作参照"
+    )
     both_see(8)
     a.get_by_role("button", name="主桥标钉").press("Enter")
     see(9)
@@ -174,8 +196,7 @@ def exercise_survey(pages, both_see, *, live=False):
     if live:
         cue(train, "far")
         assert "far" not in station.evaluate("window.starlineCues")
-    press(b, "复核双参照")
-    expect(train.get_by_text("两份测量没有交集", exact=False)).to_be_visible()
+    reject(train, b, "复核双参照", "TRACK_NO_OVERLAP", "两份测量没有交集")
     both_see(10)
     press(b, "重开测量批次")
     both_see(11)
@@ -230,18 +251,23 @@ def exercise_survey(pages, both_see, *, live=False):
 
     time_origin = station.evaluate("performance.timeOrigin")
     if live:
-        old_socket = station.wait_for_function("""() => {
+        station.bring_to_front()
+        old_socket = station.wait_for_function(
+            """() => {
             const index = window.starlineSockets.findLastIndex(s => s.readyState === WebSocket.OPEN);
             return index < 0 ? null : {index};
-        }""").json_value()["index"]
+        }""",
+            polling=100,
+        ).json_value()["index"]
         station.context.set_offline(True)
-        station.wait_for_function("navigator.onLine === false")
+        station.wait_for_function("navigator.onLine === false", polling=100)
         # DevTools network emulation does not emit these events consistently.
         # Notify the app only after the real browser network state has changed.
         station.evaluate("window.dispatchEvent(new Event('offline'))")
         station.wait_for_function(
             "(index) => window.starlineSockets[index].readyState >= WebSocket.CLOSING",
             arg=old_socket,
+            polling=100,
         )
     else:
         disconnect(station, connection.value)
@@ -249,16 +275,21 @@ def exercise_survey(pages, both_see, *, live=False):
     expect(b.get_by_text("施工位置 · bridge_2")).to_be_visible()
     expect(a.get_by_text("施工位置 ·", exact=False)).to_have_count(0)
     if live:
+        # Timed polling avoids relying on RAF in a page that the other
+        # player's interaction may have backgrounded on the headless runner.
+        station.bring_to_front()
         station.context.set_offline(False)
-        station.wait_for_function("navigator.onLine === true")
+        station.wait_for_function("navigator.onLine === true", polling=100)
         station.evaluate("window.dispatchEvent(new Event('online'))")
         station.wait_for_function(
             "(index) => window.starlineSockets.slice(index + 1).some(s => s.readyState === WebSocket.OPEN)",
             arg=old_socket,
+            polling=100,
         )
         station.wait_for_function(
             "(index) => window.starlineSockets[index].readyState === WebSocket.CLOSED",
             arg=old_socket,
+            polling=100,
         )
     else:
         with station.expect_websocket(predicate=lambda ws: "/api/ws/saves/" in ws.url):
@@ -287,12 +318,15 @@ def exercise_survey(pages, both_see, *, live=False):
             old != pixels(canvas) for old, canvas in zip(before, canvases, strict=True)
         )
         for page in pages:
-            phase_result = page.wait_for_function("""() => {
+            phase_result = page.wait_for_function(
+                """() => {
                 if (window.starlineCues.includes('installed')) return 'animated';
                 if (document.querySelector('canvas[data-engine]').dataset.quality === 'static')
                     return 'static';
                 return null;
-            }""").json_value()
+            }""",
+                polling=100,
+            ).json_value()
             if phase_result == "static":
                 print("Starline installed: software renderer reached static quality")
     for page, panel in ((station, a), (train, b)):

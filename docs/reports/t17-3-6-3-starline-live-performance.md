@@ -36,6 +36,7 @@
 - 原双浏览器 `python -m tests.starline_echo_browser` 和 `python -m tests.starline_survey_browser` 均通过，覆盖原有界面和操作路径。
 - `python -m tests.starline_survey_browser --3d` 通过。Windows Chrome 158.0.8127.38 使用 SwiftShader WebGL2，两端采用独立认证上下文和真实 SQLite。A 为 390×844，B 为桌面视口。两端第 23 版均显示已安装，刷新不重放。A/B 观察到的渲染峰值分别为 26/23 次 draw calls、14,382/10,306 个三角面。
 - 安装验收对动态档要求收到安装演出，对运行时已降至静态的档位要求安装后仍绘制最终画面。两种情况都检查两端真实画布变化和刷新后的最终状态。
+- 3D CI 使用完整 Chromium 的无头模式。恢复时切回离线的玩家页面，并定时检查实际网络与 WebSocket 状态。3D 错误轨迹核对命令响应的业务错误码；原 2D 轨迹继续核对界面错误提示。
 - Windows S02/S03 领域与 API 专项中，65 项通过、2 项失败、8 个 MongoDB 参数未执行。本机 Docker 引擎未连接到可用 MongoDB。基线 `1edc609` 的同两项断连测试也失败。基线失败为服务器就绪探测 `ConnectTimeout`；任务分支探测重试后走到故意终止进程的步骤，HTTPX 返回 Windows `ReadError [WinError 10054]`。两项为 `test_echo_process_restart_and_lost_capture_response[sqlite]` 和 `test_survey_publication_survives_lost_response_process_restart_and_socket_reconnect[sqlite]`。
 - 后端 `ruff check src tests`、`ruff format --check src tests` 通过。扩大到本机整个后端目录时，未纳入 Git 的 `work/probe_talk.py` 报未使用导入。
 - 沿用 PC 60 FPS 和手机 30 FPS 目标，手机低功耗上限为 30,000 三角面、30 draw calls、24 MiB 估算纹理驻留。通过现有 GLB 纹理预算回归，两份原资产保守估算各约 6 MiB。本轮效果不使用纹理。手机实体设备和真实 GPU 的持续帧率待验。
