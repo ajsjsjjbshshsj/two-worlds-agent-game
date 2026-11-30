@@ -1,6 +1,9 @@
 import { mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
-import { starlineView } from '../src/3d/scenes/starline'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Texture } from 'three'
+import { disposeModel, starlineView } from '../src/3d/scenes/starline'
 import CutscenePreview from '../src/3d/cutscenes/CutscenePreview.vue'
 import { parseGame } from '../src/types/game'
 import { game } from './game-fixture'
@@ -17,7 +20,7 @@ it('maps only the confirmed effects visible from each station', () => {
     platform: true,
     gate: 'east',
     echo: false,
-    hotspot: 'echo_gate',
+    hotspots: ['echo_gate'],
   })
   expect(starlineView({ ...source, role: 'b', scene_id: 'boarding' })).toEqual({
     platform: false,
@@ -25,7 +28,7 @@ it('maps only the confirmed effects visible from each station', () => {
     gate: undefined,
     echo: true,
     connected: true,
-    hotspot: null,
+    hotspots: [],
   })
   expect(starlineView({ ...source, script_id: 'lighthouse' })).toBeNull()
 })
@@ -40,4 +43,51 @@ it.each(['ended', 'skipped'] as const)('finishes a local preview once on %s', as
   await w.get('video').trigger('ended')
   expect(w.emitted('finished')).toEqual([[reason]])
   w.unmount()
+})
+
+it.each([
+  ['a', 'echo_gate', 'power_panel'],
+  ['b', 'power_panel', 'echo_gate'],
+])('ships a self-contained GLB for role %s with an owned device anchor', (role, owned, partner) => {
+  const bytes = readFileSync(resolve('src/3d/assets/starline', `survey_${role}.glb`))
+  expect(bytes.toString('ascii', 0, 4)).toBe('glTF')
+  expect(bytes.readUInt32LE(4)).toBe(2)
+  expect(bytes.readUInt32LE(8)).toBe(bytes.length)
+  const gltf = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)))
+  const nodes: { name: string; children?: number[] }[] = gltf.nodes
+  const children = (name: string) =>
+    nodes.find((n) => n.name === name)?.children?.map((i) => nodes[i]?.name)
+  expect(children(`starline_${role}`)).toEqual(
+    expect.arrayContaining(['env', 'devices', 'anchors', 'lights_ref']),
+  )
+  expect(children('devices')).toContain(owned)
+  const devices = role === 'a' ? ['echo_gate', 'platform'] : ['power_panel']
+  expect(children('devices')?.sort()).toEqual(devices)
+  expect(children('anchors')?.sort()).toEqual(devices.map((id) => 'anchor_' + id))
+  expect(nodes.some((n) => n.name.includes(partner))).toBe(false)
+  expect(gltf.buffers).toHaveLength(1)
+  expect(gltf.buffers[0]).not.toHaveProperty('uri')
+  expect(gltf.images).toHaveLength(2)
+  for (const image of gltf.images) {
+    expect(image.mimeType).toBe('image/png')
+    expect(image).not.toHaveProperty('uri')
+    const chunk = gltf.bufferViews[image.bufferView]
+    const offset = 28 + bytes.readUInt32LE(12) + (chunk.byteOffset ?? 0)
+    expect(bytes.toString('ascii', offset + 1, offset + 4)).toBe('PNG')
+    expect(chunk.byteLength).toBeGreaterThan(0)
+  }
+})
+
+it('releases shared geometry, materials, textures and decoded pixels once on unload', () => {
+  const root = new Group()
+  const geometry = new BoxGeometry()
+  const image = { close: vi.fn() }
+  const texture = new Texture()
+  texture.image = image
+  const material = new MeshStandardMaterial({ map: texture, emissiveMap: texture })
+  root.add(new Mesh(geometry, material), new Mesh(geometry, material))
+  const disposers = [geometry, material, texture].map((resource) => vi.spyOn(resource, 'dispose'))
+  disposeModel(root)
+  for (const dispose of disposers) expect(dispose).toHaveBeenCalledOnce()
+  expect(image.close).toHaveBeenCalledOnce()
 })

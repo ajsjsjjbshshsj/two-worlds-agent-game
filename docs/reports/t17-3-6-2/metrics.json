@@ -1,0 +1,42 @@
+[
+  {
+    "role": "a",
+    "viewport": "desktop",
+    "browser": "156.0.8078.79",
+    "interactive_ms": 1512,
+    "frames": 841,
+    "p95_ms": 233.29999999999927,
+    "peak_draw_calls": 16,
+    "losses": 0
+  },
+  {
+    "role": "a",
+    "viewport": "portrait",
+    "browser": "156.0.8078.79",
+    "interactive_ms": 804,
+    "frames": 2170,
+    "p95_ms": 83.29999999999927,
+    "peak_draw_calls": 19,
+    "losses": 0
+  },
+  {
+    "role": "b",
+    "viewport": "desktop",
+    "browser": "156.0.8078.79",
+    "interactive_ms": 640,
+    "frames": 998,
+    "p95_ms": 166.70000000001164,
+    "peak_draw_calls": 16,
+    "losses": 0
+  },
+  {
+    "role": "b",
+    "viewport": "portrait",
+    "browser": "156.0.8078.79",
+    "interactive_ms": 707,
+    "frames": 2601,
+    "p95_ms": 66.69999999999982,
+    "peak_draw_calls": 16,
+    "losses": 0
+  }
+]
