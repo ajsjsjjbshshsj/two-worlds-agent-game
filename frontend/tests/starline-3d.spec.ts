@@ -1,12 +1,66 @@
 import { mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Texture } from 'three'
 import { disposeModel, starlineView } from '../src/3d/scenes/starline'
 import CutscenePreview from '../src/3d/cutscenes/CutscenePreview.vue'
+import {
+  chooseQuality,
+  pixelRatio,
+  qualityProfiles,
+  watchFrameBudget,
+} from '../src/3d/core/quality'
 import { parseGame } from '../src/types/game'
 import { game } from './game-fixture'
+
+it('keeps the original sources and verifies every tracked R1 asset', () => {
+  const project = resolve('..')
+  const manifest = JSON.parse(
+    readFileSync(resolve(project, 'art-src/starline/1.2.0/survey/manifest.json'), 'utf8'),
+  )
+  expect(manifest.revision).toBe('v002')
+  expect(manifest.assets.map((asset: { file: string }) => asset.file)).toEqual(
+    expect.arrayContaining(
+      ['a', 'b'].flatMap((role) =>
+        ['v001', 'v002'].map(
+          (version) =>
+            `art-src/starline/1.2.0/survey/${role}/starline_survey_${role}_${version}.blend`,
+        ),
+      ),
+    ),
+  )
+  for (const asset of manifest.assets) {
+    const bytes = readFileSync(resolve(project, asset.file))
+    expect(bytes.length, asset.file).toBe(asset.bytes)
+    expect(createHash('sha256').update(bytes).digest('hex'), asset.file).toBe(asset.sha256)
+  }
+})
+
+it('limits pixel allocation independently of phone DPR and viewport', () => {
+  expect(chooseQuality(390, 4)).toBe('mobile-low')
+  expect(chooseQuality(390, 8)).toBe('mobile-standard')
+  expect(chooseQuality(1280, 4)).toBe('pc-standard')
+  expect(chooseQuality(1280, 8)).toBe('pc-high')
+  const profile = qualityProfiles['mobile-low']
+  expect(pixelRatio(profile, 390, 500, 3) ** 2 * 390 * 500).toBeCloseTo(profile.pixels)
+})
+
+it('uses two slow windows per downgrade, resets on suspension and then holds static', () => {
+  const budget = watchFrameBudget('pc-high')
+  for (let t = 0; t <= 5100; t += 70) budget.sample(t)
+  expect(budget.tier).toBe('pc-high')
+  budget.reset()
+  for (let t = 6000; t <= 11000; t += 70) budget.sample(t)
+  expect(budget.tier).toBe('pc-high')
+  for (let t = 11040; t <= 16500; t += 70) budget.sample(t)
+  expect(budget.tier).toBe('pc-standard')
+  for (let t = 16510; t <= 40200; t += 75) budget.sample(t)
+  expect(budget.tier).toBe('static')
+  budget.reset()
+  expect(budget.sample(50000)).toBe('static')
+})
 
 it('maps only the confirmed effects visible from each station', () => {
   const source = parseGame({ ...game(), script_id: 'starline', scene_id: 'survey' })

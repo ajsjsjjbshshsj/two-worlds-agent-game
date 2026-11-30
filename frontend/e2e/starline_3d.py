@@ -9,24 +9,53 @@ from playwright.sync_api import expect, sync_playwright
 
 def run():
     base = os.environ.get("LAYOUT_BASE_URL", "http://127.0.0.1:5199")
-    out = Path(__file__).resolve().parents[1] / "test-results" / "starline-3d"
+    out = Path(
+        os.environ.get(
+            "STARLINE_RESULTS",
+            Path(__file__).resolve().parents[1] / "test-results" / "starline-3d",
+        )
+    )
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch(
-            channel=None if os.environ.get("CHROMIUM_PATH") else "msedge",
+            channel=None
+            if os.environ.get("CHROMIUM_PATH") or os.environ.get("CI")
+            else "msedge",
             executable_path=os.environ.get("CHROMIUM_PATH"),
-            args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+            args=[]
+            if os.environ.get("STARLINE_NATIVE_GL") == "1"
+            else [
+                "--use-angle=swiftshader",
+                "--enable-unsafe-swiftshader",
+            ],
         )
         results = []
         for role, device in (("a", "echo_gate"), ("b", "power_panel")):
             page = browser.new_page(
-                reduced_motion="reduce", viewport={"width": 1280, "height": 800}
+                reduced_motion="reduce",
+                viewport={"width": 1280, "height": 800},
+                has_touch=True,
             )
+            page.add_init_script("""(() => {
+              if (location.search.includes('slow-render=1')) {
+                const raf = window.requestAnimationFrame;
+                let simulated = performance.now();
+                window.requestAnimationFrame = callback => raf.call(window, () => callback(simulated += 250));
+              }
+              window.starlineInteractive = null;
+              const observer = new MutationObserver(() => {
+                const button = document.querySelector('.stage button[data-device]');
+                if (!button || button.disabled || !button.getClientRects().length) return;
+                window.starlineInteractive = performance.now();
+                observer.disconnect();
+              });
+              observer.observe(document, {subtree:true,childList:true,attributes:true});
+            })()""")
             downloads = []
             page.on(
                 "response",
                 lambda res: (
-                    downloads.append(res.url)
+                    downloads.append((res.url, res.status))
                     if res.url.split("?")[0].endswith(".glb")
                     and "?import" not in res.url
                     else None
@@ -68,16 +97,34 @@ def run():
                 "button", name="查看回声闸" if role == "a" else "查看能源面板"
             )
             expect(hotspot).to_be_visible()
-            assert downloads and all(f"survey_{role}.glb" in path for path in downloads)
+            assert downloads and all(
+                f"survey_{role}.glb" in path and status == 200
+                for path, status in downloads
+            )
+            foreign = "power_panel" if role == "a" else "echo_gate"
+            expect(page.locator(f".stage [data-device='{foreign}']")).to_have_count(0)
             for label, width, height in (
                 ("desktop", 1280, 800),
                 ("portrait", 390, 844),
             ):
                 page.set_viewport_size({"width": width, "height": height})
-                if label == "portrait":
-                    page.reload()
+                quality = {
+                    ("a", "desktop"): "pc-high",
+                    ("a", "portrait"): "mobile-low",
+                    ("b", "desktop"): "pc-standard",
+                    ("b", "portrait"): "mobile-standard",
+                }[role, label]
+                page.goto(url + f"?preview=3d&quality={quality}")
                 expect(hotspot).to_be_visible()
-                interactive = round(page.evaluate("performance.now()"))
+                assert hotspot.evaluate(
+                    "(element) => element.offsetWidth >= 44 && element.offsetHeight >= 44"
+                )
+                interactive = round(page.evaluate("window.starlineInteractive"))
+                expect(canvas).to_have_attribute("data-quality", quality)
+                adapter = canvas.evaluate("""c => {
+                  const gl = c.getContext('webgl2'), info = gl.getExtension('WEBGL_debug_renderer_info');
+                  return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+                }""")
                 page.emulate_media(reduced_motion="no-preference")
                 stage = page.locator(".stage")
                 stage.scroll_into_view_if_needed()
@@ -95,7 +142,10 @@ def run():
                 )
                 if role == "a":
                     switch = page.get_by_role("button", name="查看站台道岔")
-                    switch.click()
+                    if label == "portrait":
+                        switch.tap()
+                    else:
+                        switch.click()
                     expect(page.locator("#device-platform")).to_be_focused()
                     stage.scroll_into_view_if_needed()
                     lever = switch.bounding_box()
@@ -109,21 +159,36 @@ def run():
                         )
                 metrics = canvas.evaluate(
                     """(canvas, seconds) => new Promise(resolve => {
-                  const gl=canvas.getContext('webgl2'), times=[], calls=[];
-                  let count=0, last, losses=0;
+                  const gl=canvas.getContext('webgl2'), times=[], calls=[], refresh=[];
+                  const tiers={};
+                  let count=0, triangles=0, peakTriangles=0, lastDraw, lastRefresh, losses=0;
                   const loss=()=>losses++;
                   canvas.addEventListener('webglcontextlost', loss);
                   const draw=gl.drawElements;
-                  gl.drawElements=function(...args){count++; return draw.apply(this,args)};
+                  gl.drawElements=function(...args){
+                    count++;
+                    if(args[0]===gl.TRIANGLES) triangles+=args[1]/3;
+                    return draw.apply(this,args)
+                  };
                   const start=performance.now();
                   function sample(t){
-                    if (last!==undefined) {times.push(t-last);calls.push(count)}
-                    last=t;count=0;
+                    if (lastRefresh!==undefined) refresh.push(t-lastRefresh);
+                    lastRefresh=t;
+                    if(count>0){
+                      if(lastDraw!==undefined) times.push(t-lastDraw);
+                      lastDraw=t;calls.push(count);
+                    }
+                    peakTriangles=Math.max(peakTriangles,triangles);
+                    count=triangles=0;
+                    tiers[canvas.dataset.quality] = (tiers[canvas.dataset.quality] ?? 0) + 1;
                     if(t-start<seconds*1000) return requestAnimationFrame(sample);
                     gl.drawElements=draw;canvas.removeEventListener('webglcontextlost',loss);
                     times.sort((a,b)=>a-b);
-                    resolve({frames:times.length,p95_ms:times[Math.ceil(times.length*.95)-1],
-                        peak_draw_calls:Math.max(...calls),losses});
+                    refresh.sort((a,b)=>a-b);
+                    resolve({frames:calls.length,p95_ms:times[Math.ceil(times.length*.95)-1] ?? null,
+                        raf_p95_ms:refresh[Math.ceil(refresh.length*.95)-1] ?? null,
+                        peak_draw_calls:Math.max(0,...calls),peak_triangles:peakTriangles,
+                        losses,tiers,final_quality:canvas.dataset.quality});
                   }
                   requestAnimationFrame(sample)
                 })""",
@@ -134,7 +199,9 @@ def run():
                     dict(
                         role=role,
                         viewport=label,
+                        initial_quality=quality,
                         browser=browser.version,
+                        adapter=adapter,
                         interactive_ms=interactive,
                         **metrics,
                     )
@@ -150,7 +217,30 @@ def run():
             page.wait_for_function("document.querySelector('video').currentTime > 0")
             page.get_by_role("button", name="跳过样片").click()
             expect(page.locator("video")).to_be_hidden()
-            save.update(scene_id="boarding", version=8)
+            if role == "a":
+                page.goto(url + "?preview=3d&quality=mobile-low&slow-render=1")
+                expect(hotspot).to_be_visible()
+                page.emulate_media(reduced_motion="no-preference")
+                expect(canvas).to_have_attribute(
+                    "data-quality", "static", timeout=15000
+                )
+                hotspot.click()
+                expect(page.locator("#device-echo_gate")).to_be_focused()
+                page.emulate_media(reduced_motion="reduce")
+                page.goto(url + "?preview=3d")
+            expect(hotspot).to_be_visible()
+            original = canvas.screenshot()
+            save["version"] = 8
+            save["presentation"]["visual_state"] = [
+                {"id": "gate_position", "value": "east"}
+                if role == "a"
+                else {"id": "echo_available", "value": True},
+                {"id": "rail_connected", "value": True},
+            ]
+            page.reload()
+            expect(hotspot).to_be_visible()
+            assert original != canvas.screenshot()
+            save.update(scene_id="boarding", version=9)
             save["presentation"]["visual_state"] = [
                 {"id": "rail_connected", "value": True}
             ]

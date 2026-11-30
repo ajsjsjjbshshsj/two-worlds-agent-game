@@ -1,0 +1,74 @@
+[
+  {
+    "role": "a",
+    "viewport": "desktop",
+    "initial_quality": "pc-high",
+    "browser": "158.0.4370.45",
+    "adapter": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "interactive_ms": 232,
+    "frames": 480,
+    "p95_ms": 16.800000000000182,
+    "raf_p95_ms": 3.5,
+    "peak_draw_calls": 23,
+    "peak_triangles": 14270,
+    "losses": 0,
+    "tiers": {
+      "pc-high": 2400
+    },
+    "final_quality": "pc-high"
+  },
+  {
+    "role": "a",
+    "viewport": "portrait",
+    "initial_quality": "mobile-low",
+    "browser": "158.0.4370.45",
+    "adapter": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "interactive_ms": 278,
+    "frames": 240,
+    "p95_ms": 33.5,
+    "raf_p95_ms": 3.5,
+    "peak_draw_calls": 17,
+    "peak_triangles": 10394,
+    "losses": 0,
+    "tiers": {
+      "mobile-low": 2398
+    },
+    "final_quality": "mobile-low"
+  },
+  {
+    "role": "b",
+    "viewport": "desktop",
+    "initial_quality": "pc-standard",
+    "browser": "158.0.4370.45",
+    "adapter": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "interactive_ms": 195,
+    "frames": 480,
+    "p95_ms": 16.800000000000182,
+    "raf_p95_ms": 3.5,
+    "peak_draw_calls": 19,
+    "peak_triangles": 10194,
+    "losses": 0,
+    "tiers": {
+      "pc-standard": 2399
+    },
+    "final_quality": "pc-standard"
+  },
+  {
+    "role": "b",
+    "viewport": "portrait",
+    "initial_quality": "mobile-standard",
+    "browser": "158.0.4370.45",
+    "adapter": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "interactive_ms": 274,
+    "frames": 240,
+    "p95_ms": 33.5,
+    "raf_p95_ms": 3.5,
+    "peak_draw_calls": 19,
+    "peak_triangles": 10194,
+    "losses": 0,
+    "tiers": {
+      "mobile-standard": 2398
+    },
+    "final_quality": "mobile-standard"
+  }
+]

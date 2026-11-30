@@ -46,8 +46,9 @@ async function start() {
         (id, x, y) => {
           const marker = markers.value.find((button) => button.dataset.device === id)
           if (marker) {
-            marker.style.left = x + '%'
-            marker.style.top = y + '%'
+            marker.style.setProperty('--anchor-x', x + '%')
+            marker.style.setProperty('--anchor-y', y + '%')
+            marker.dataset.labelSide = x < 28 ? 'left' : x > 72 ? 'right' : 'center'
           }
         },
         () => {
@@ -92,9 +93,11 @@ watch(
         :data-device="device"
         ref="markers"
         type="button"
+        :aria-label="stationDevices[device]"
         @click="emit('focusDevice', device)"
       >
-        {{ stationDevices[device] }}
+        <span class="hotspot-dot" aria-hidden="true"></span>
+        <span class="hotspot-label" aria-hidden="true">{{ stationDevices[device] }}</span>
       </button>
     </div>
     <p v-if="!ready && !failed" role="status">正在载入本侧场景…</p>
@@ -124,13 +127,65 @@ canvas {
 }
 .stage button {
   position: absolute;
-  transform: translate(-50%, -100%);
+  left: clamp(25px, var(--anchor-x, 50%), 100% - 25px);
+  top: clamp(25px, var(--anchor-y, 50%), 100% - 25px);
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 44px;
   min-height: 44px;
-  padding-inline: 0.85rem;
-  border: 1px solid #cfbb93;
-  border-radius: 0.35rem;
-  background: #12232deb;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
   color: #ffe2ae;
   font: inherit;
+}
+.stage button:focus-visible {
+  z-index: 2;
+  outline: 2px solid #fff0c9;
+  outline-offset: -2px;
+}
+.hotspot-dot {
+  width: 16px;
+  height: 16px;
+  border: 2px solid #ffdda1;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffdda1 24%, #17303c 36%);
+  box-shadow:
+    0 0 0 3px #0b1927bb,
+    0 0 12px #edaa63a0;
+}
+.stage button:is(:hover, :focus-visible) .hotspot-dot {
+  box-shadow:
+    0 0 0 6px #e7b3714d,
+    0 0 16px #ffca8f;
+}
+.stage button:active .hotspot-dot {
+  transform: scale(0.8);
+}
+.hotspot-label {
+  position: absolute;
+  bottom: 100%;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  background: #0b1927;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+.stage button[data-label-side='left'] .hotspot-label {
+  left: 0;
+}
+.stage button[data-label-side='right'] .hotspot-label {
+  right: 0;
+}
+.stage button:is(:hover, :focus-visible) .hotspot-label {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hotspot-dot {
+    transition: transform 120ms ease-out;
+  }
 }
 </style>

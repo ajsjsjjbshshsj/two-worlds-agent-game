@@ -1,13 +1,15 @@
 import {
+  ACESFilmicToneMapping,
+  Color,
   DirectionalLight,
   FogExp2,
   HemisphereLight,
   PerspectiveCamera,
-  PointLight,
   Scene,
   WebGLRenderer,
 } from 'three'
 import type { loadStation, StationDevice, StationView } from '../scenes/starline'
+import { chooseQuality, pixelRatio, qualityProfiles, watchFrameBudget } from './quality'
 
 export function mountStation(
   canvas: HTMLCanvasElement,
@@ -15,56 +17,42 @@ export function mountStation(
   place: (id: StationDevice, x: number, y: number) => void,
   lost: () => void,
 ) {
-  const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' })
-  let pixelRatio = Math.min(window.devicePixelRatio || 1, canvas.clientWidth < 550 ? 1 : 1.5)
-  renderer.setPixelRatio(pixelRatio)
+  const requested = new URLSearchParams(location.search).get('quality') ?? undefined
+  const budget = watchFrameBudget(
+    chooseQuality(canvas.clientWidth, navigator.hardwareConcurrency, requested),
+  )
+  let profile = qualityProfiles[budget.tier === 'static' ? 'mobile-low' : budget.tier]
+  const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'low-power' })
+  renderer.toneMapping = ACESFilmicToneMapping
+  renderer.toneMappingExposure = station.platform ? 1.04 : 1.12
   const scene = new Scene()
   scene.background = station.sky
-  scene.fog = new FogExp2(station.sky, 0.034)
-  const key = new DirectionalLight(0xffdfb3, 1.9)
-  key.position.set(-4, 8, 3)
-  const practical = new PointLight(
-    station.platform ? 0xffb86c : 0x79e4dc,
-    station.platform ? 30 : 5,
-    12,
-  )
-  practical.position.copy(station.lightingOrigin).addScalar(0.85)
-  scene.add(station.root, key, practical, new HemisphereLight(0xc7e3ff, 0x65596b, 0.9))
+  scene.fog = new FogExp2(station.sky, station.platform ? 0.043 : 0.058)
+  const key = new DirectionalLight(new Color(station.platform ? 0xffd0a0 : 0xb0e7ff), 2.35)
+  key.position.set(station.platform ? 3 : -4, 5, 2)
+  const ambient = station.platform
+    ? new HemisphereLight(0xe2d0bc, 0x667f9e, 1.05)
+    : new HemisphereLight(0xb0c9f1, 0x4d556b, 0.95)
+  scene.add(station.root, key, ambient)
   const distantFittings = station.root.getObjectByName('distant_fittings')
   const camera = new PerspectiveCamera(48, 1, 0.1, 80)
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   const point = station.lightingOrigin.clone()
   const lookAt = station.target.clone()
-  let frames = 0
-  let windowStart = 0
+  let nextFrame = 0
   function draw(time: number) {
     if (document.hidden) return
-    // Bound fill cost on software and low-power GPUs; never oscillate up.
-    if (time > 0 && !reduced.matches) {
-      if (!windowStart) windowStart = time
-      frames++
-      if (time - windowStart >= 2000) {
-        if ((time - windowStart) / frames > 36) {
-          if (pixelRatio > 0.6) {
-            pixelRatio = Math.max(0.6, pixelRatio * 0.75)
-            renderer.setPixelRatio(pixelRatio)
-          } else if (practical.parent) {
-            scene.remove(practical)
-            if (distantFittings) distantFittings.visible = false
-          }
-        }
-        windowStart = time
-        frames = 0
-      }
-    }
+    key.intensity = 2.35 + (time && !reduced.matches ? Math.sin(time / 970) * profile.flicker : 0)
     camera.position.copy(station.eye)
     lookAt.copy(station.target)
-    // Keep the left instrument and its complete touch label inside a portrait crop.
     if (!station.platform && camera.aspect < 1) {
-      camera.position.x -= 0.38
-      lookAt.x -= 0.38
+      camera.position.x -= 0.23
+      lookAt.x -= 0.35
+    } else if (station.platform && camera.aspect < 1) {
+      lookAt.x -= 0.2
     }
-    if (!reduced.matches) camera.position.x += Math.sin(time / 7000) * 0.035
+    if (time && profile.detail && !reduced.matches)
+      camera.position.x += Math.sin(time / 7000) * 0.018
     camera.lookAt(lookAt)
     renderer.render(scene, camera)
     for (const { id, position } of station.anchors) {
@@ -72,24 +60,46 @@ export function mountStation(
       place(id, (1 + point.x) * 50, (1 - point.y) * 50)
     }
   }
+  function tick(time: number) {
+    if (time + 1 < nextFrame) return
+    nextFrame = time + profile.frameMs
+    const before = budget.tier
+    if (budget.sample(time) !== before) {
+      resize()
+      animate()
+    } else {
+      draw(time)
+    }
+  }
   function resize() {
     const { clientWidth: w, clientHeight: h } = canvas
     if (!w || !h) return
+    profile = qualityProfiles[budget.tier === 'static' ? 'mobile-low' : budget.tier]
+    canvas.dataset.quality = budget.tier
+    if (distantFittings) distantFittings.visible = profile.detail
+    renderer.setPixelRatio(pixelRatio(profile, w, h, window.devicePixelRatio || 1))
     camera.aspect = w / h
+    camera.fov = w < h ? (station.platform ? 54 : 58) : 48
     camera.updateProjectionMatrix()
     renderer.setSize(w, h, false)
     draw(0)
   }
   function animate() {
-    windowStart = frames = 0
-    renderer.setAnimationLoop(document.hidden || reduced.matches ? null : draw)
-    if (!document.hidden) draw(0)
+    budget.reset()
+    nextFrame = 0
+    renderer.setAnimationLoop(
+      document.hidden || reduced.matches || budget.tier === 'static' ? null : tick,
+    )
+  }
+  function refreshMotion() {
+    animate()
+    draw(0)
   }
   const observer = new ResizeObserver(resize)
   observer.observe(canvas)
   canvas.addEventListener('webglcontextlost', lost)
-  document.addEventListener('visibilitychange', animate)
-  reduced.addEventListener('change', animate)
+  document.addEventListener('visibilitychange', refreshMotion)
+  reduced.addEventListener('change', refreshMotion)
   resize()
   animate()
   return {
@@ -101,8 +111,8 @@ export function mountStation(
       renderer.setAnimationLoop(null)
       observer.disconnect()
       canvas.removeEventListener('webglcontextlost', lost)
-      document.removeEventListener('visibilitychange', animate)
-      reduced.removeEventListener('change', animate)
+      document.removeEventListener('visibilitychange', refreshMotion)
+      reduced.removeEventListener('change', refreshMotion)
       station.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
