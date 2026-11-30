@@ -260,6 +260,14 @@ jobs:
           uv run --project backend --locked python -m twoworlds.demo_content .local-demo-content
           docker compose -p tw55-qa -f compose.demo.yml up -d --build
           cd backend && uv run --locked python -m tests.starline_local_demo --compose
+      - name: Starline 3D browser smoke
+        if: matrix.storage == 'sqlite'
+        run: |
+          (cd frontend && exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5199 --strictPort) &
+          vite_pid=$!
+          trap 'kill "$vite_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:5199/ > /dev/null
+          uv run --project backend --locked python frontend/e2e/starline_3d.py
       - name: Remove the isolated Demo containers and test volume
         if: always() && matrix.storage == 'sqlite'
         run: docker compose -p tw55-qa -f compose.demo.yml down -v

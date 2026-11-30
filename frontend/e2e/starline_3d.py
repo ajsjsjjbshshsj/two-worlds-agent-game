@@ -9,15 +9,58 @@ from playwright.sync_api import expect, sync_playwright
 
 def run():
     base = os.environ.get("LAYOUT_BASE_URL", "http://127.0.0.1:5199")
-    out = Path(__file__).resolve().parents[1] / "test-results" / "starline-3d"
+    out = Path(
+        os.environ.get(
+            "STARLINE_RESULTS",
+            Path(__file__).resolve().parents[1] / "test-results" / "starline-3d",
+        )
+    )
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch(
-            channel="msedge",
-            args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+            channel=None
+            if os.environ.get("CHROMIUM_PATH") or os.environ.get("CI")
+            else "msedge",
+            executable_path=os.environ.get("CHROMIUM_PATH"),
+            args=[]
+            if os.environ.get("STARLINE_NATIVE_GL") == "1"
+            else [
+                "--use-angle=swiftshader",
+                "--enable-unsafe-swiftshader",
+            ],
         )
+        results = []
         for role, device in (("a", "echo_gate"), ("b", "power_panel")):
-            page = browser.new_page(reduced_motion="reduce")
+            page = browser.new_page(
+                reduced_motion="reduce",
+                viewport={"width": 1280, "height": 800},
+                has_touch=True,
+            )
+            page.add_init_script("""(() => {
+              if (location.search.includes('slow-render=1')) {
+                const raf = window.requestAnimationFrame;
+                let simulated = performance.now();
+                window.requestAnimationFrame = callback => raf.call(window, () => callback(simulated += 250));
+              }
+              window.starlineInteractive = null;
+              const observer = new MutationObserver(() => {
+                const button = document.querySelector('.stage button[data-device]');
+                if (!button || button.disabled || !button.getClientRects().length) return;
+                window.starlineInteractive = performance.now();
+                observer.disconnect();
+              });
+              observer.observe(document, {subtree:true,childList:true,attributes:true});
+            })()""")
+            downloads = []
+            page.on(
+                "response",
+                lambda res: (
+                    downloads.append((res.url, res.status))
+                    if res.url.split("?")[0].endswith(".glb")
+                    and "?import" not in res.url
+                    else None
+                ),
+            )
             page.goto(base)
             fixture = page.evaluate("""async () => ({
                 me: (await import('/tests/fixtures.ts')).me,
@@ -31,23 +74,146 @@ def run():
                 scene_id="survey",
             )
             save["personal"]["devices"] = {device: {}}
+            if role == "a":
+                save["personal"]["devices"]["platform"] = {}
             page.route("**/api/me", lambda route: route.fulfill(json=fixture["me"]))
             page.route("**/api/saves/save_one", lambda route: route.fulfill(json=save))
-            page.route_web_socket(
-                "**/api/ws/saves/*",
-                lambda ws: ws.send(json.dumps({"type": "snapshot", "save": save})),
-            )
+            sockets = []
+
+            def seed_socket(ws):
+                sockets.append(ws)
+                ws.send(json.dumps({"type": "snapshot", "save": save}))
+
+            page.route_web_socket("**/api/ws/saves/*", seed_socket)
             url = base + "/saves/save_one"
             page.goto(url)
             expect(page.locator("#game-scene")).to_be_visible()
             expect(page.locator("canvas")).to_have_count(0)
+            assert not downloads
             page.goto(url + "?preview=3d")
             canvas = page.locator("canvas")
             expect(canvas).to_be_visible()
             assert canvas.evaluate(
                 "c => c.getContext('webgl2') !== null && c.width > 0"
             )
-            canvas.screenshot(path=out / f"station-{role}.png")
+            hotspot = page.get_by_role(
+                "button", name="查看回声闸" if role == "a" else "查看能源面板"
+            )
+            expect(hotspot).to_be_visible()
+            assert downloads and all(
+                f"survey_{role}.glb" in path and status == 200
+                for path, status in downloads
+            )
+            foreign = "power_panel" if role == "a" else "echo_gate"
+            expect(page.locator(f".stage [data-device='{foreign}']")).to_have_count(0)
+            for label, width, height in (
+                ("desktop", 1280, 800),
+                ("portrait", 390, 844),
+            ):
+                page.set_viewport_size({"width": width, "height": height})
+                quality = {
+                    ("a", "desktop"): "pc-high",
+                    ("a", "portrait"): "mobile-low",
+                    ("b", "desktop"): "pc-standard",
+                    ("b", "portrait"): "mobile-standard",
+                }[role, label]
+                page.goto(url + f"?preview=3d&quality={quality}")
+                expect(hotspot).to_be_visible()
+                assert hotspot.evaluate(
+                    "(element) => element.offsetWidth >= 44 && element.offsetHeight >= 44"
+                )
+                interactive = round(page.evaluate("window.starlineInteractive"))
+                expect(canvas).to_have_attribute("data-quality", quality)
+                adapter = canvas.evaluate("""c => {
+                  const gl = c.getContext('webgl2'), info = gl.getExtension('WEBGL_debug_renderer_info');
+                  return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+                }""")
+                page.emulate_media(reduced_motion="no-preference")
+                stage = page.locator(".stage")
+                stage.scroll_into_view_if_needed()
+                stage.screenshot(path=out / f"{role}-{label}.png")
+                bounds, mark = stage.bounding_box(), hotspot.bounding_box()
+                assert (
+                    bounds
+                    and mark
+                    and all(
+                        bounds[k]
+                        <= mark[k]
+                        <= bounds[k] + bounds[size] - mark[size] + 1
+                        for k, size in (("x", "width"), ("y", "height"))
+                    )
+                )
+                if role == "a":
+                    switch = page.get_by_role("button", name="查看站台道岔")
+                    if label == "portrait":
+                        switch.tap()
+                    else:
+                        switch.click()
+                    expect(page.locator("#device-platform")).to_be_focused()
+                    stage.scroll_into_view_if_needed()
+                    lever = switch.bounding_box()
+                    bounds = stage.bounding_box()
+                    assert bounds and lever
+                    for k, size in (("x", "width"), ("y", "height")):
+                        assert (
+                            bounds[k]
+                            <= lever[k]
+                            <= bounds[k] + bounds[size] - lever[size] + 1
+                        )
+                metrics = canvas.evaluate(
+                    """(canvas, seconds) => new Promise(resolve => {
+                  const gl=canvas.getContext('webgl2'), times=[], calls=[], refresh=[];
+                  const tiers={};
+                  let count=0, peakTriangles=0, peakCalls=0, lastDraw, lastRefresh, losses=0;
+                  const loss=()=>losses++;
+                  canvas.addEventListener('webglcontextlost', loss);
+                  const draw=gl.drawElements;
+                  gl.drawElements=function(...args){
+                    count++;
+                    return draw.apply(this,args)
+                  };
+                  const start=performance.now();
+                  function sample(t){
+                    if (lastRefresh!==undefined) refresh.push(t-lastRefresh);
+                    lastRefresh=t;
+                    if(count>0){
+                      if(lastDraw!==undefined) times.push(t-lastDraw);
+                      lastDraw=t;calls.push(count);
+                    }
+                    peakTriangles=Math.max(peakTriangles,Number(canvas.dataset.triangles));
+                    peakCalls=Math.max(peakCalls,Number(canvas.dataset.drawCalls));
+                    count=0;
+                    tiers[canvas.dataset.quality] = (tiers[canvas.dataset.quality] ?? 0) + 1;
+                    if(t-start<seconds*1000) return requestAnimationFrame(sample);
+                    gl.drawElements=draw;canvas.removeEventListener('webglcontextlost',loss);
+                    times.sort((a,b)=>a-b);
+                    refresh.sort((a,b)=>a-b);
+                    resolve({frames:calls.length,p95_ms:times[Math.ceil(times.length*.95)-1] ?? null,
+                        raf_p95_ms:refresh[Math.ceil(refresh.length*.95)-1] ?? null,
+                        peak_draw_calls:peakCalls,peak_triangles:peakTriangles,
+                        losses,tiers,final_quality:canvas.dataset.quality});
+                  }
+                  requestAnimationFrame(sample)
+                })""",
+                    int(os.environ.get("SAMPLE_SECONDS", "3")),
+                )
+                assert metrics["peak_draw_calls"] > 0 and metrics["losses"] == 0
+                assert metrics["peak_draw_calls"] <= 30, metrics
+                assert 0 < metrics["peak_triangles"] <= 30_000, metrics
+                results.append(
+                    dict(
+                        role=role,
+                        viewport=label,
+                        initial_quality=quality,
+                        browser=browser.version,
+                        adapter=adapter,
+                        interactive_ms=interactive,
+                        **metrics,
+                    )
+                )
+                print(results[-1], flush=True)
+                page.emulate_media(reduced_motion="reduce")
+
             page.get_by_role(
                 "button", name="查看回声闸" if role == "a" else "查看能源面板"
             ).click()
@@ -56,22 +222,74 @@ def run():
             page.wait_for_function("document.querySelector('video').currentTime > 0")
             page.get_by_role("button", name="跳过样片").click()
             expect(page.locator("video")).to_be_hidden()
-            save.update(scene_id="boarding", version=8)
+            if role == "a":
+                page.goto(url + "?preview=3d&quality=mobile-low&slow-render=1")
+                expect(hotspot).to_be_visible()
+                page.emulate_media(reduced_motion="no-preference")
+                expect(canvas).to_have_attribute(
+                    "data-quality", "static", timeout=15000
+                )
+                hotspot.click()
+                expect(page.locator("#device-echo_gate")).to_be_focused()
+                before = canvas.screenshot()
+                save["version"] = 8
+                save["presentation"]["visual_state"] = [
+                    {"id": "gate_position", "value": "east"},
+                    {"id": "rail_connected", "value": True},
+                ]
+                sockets[-1].send(json.dumps({"type": "snapshot", "save": save}))
+                expect(page.locator('[data-test="save-entry"]')).to_contain_text(
+                    "进度 8"
+                )
+                expect(canvas).to_have_attribute("data-quality", "static")
+                assert before != canvas.screenshot()
+                page.emulate_media(reduced_motion="reduce")
+                save["presentation"]["visual_state"] = []
+                page.goto(url + "?preview=3d")
+            expect(hotspot).to_be_visible()
+            original = canvas.screenshot()
+            save["version"] = 9
+            save["presentation"]["visual_state"] = [
+                {"id": "gate_position", "value": "east"}
+                if role == "a"
+                else {"id": "echo_available", "value": True},
+                {"id": "rail_connected", "value": True},
+            ]
+            page.reload()
+            expect(hotspot).to_be_visible()
+            assert original != canvas.screenshot()
+            save.update(scene_id="boarding", version=10)
             save["presentation"]["visual_state"] = [
                 {"id": "rail_connected", "value": True}
             ]
             page.reload()
             expect(page.locator('[data-test="save-entry"]')).to_contain_text("boarding")
-            expect(canvas).to_be_visible()
+            expect(hotspot).to_be_visible()
             canvas.evaluate(
                 "c => c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()"
             )
             page.get_by_role("button", name="重试三维画面").click()
-            expect(canvas).to_be_visible()
+            expect(hotspot).to_be_visible()
             expect(page.locator("#game-scene")).to_be_visible()
+            page.route(f"**/survey_{role}.glb", lambda route: route.abort())
+            page.reload()
+            expect(page.get_by_role("button", name="重试三维画面")).to_be_visible()
+            expect(page.locator("#game-scene")).to_be_visible()
+            page.unroute(f"**/survey_{role}.glb")
+            page.get_by_role("button", name="重试三维画面").click()
+            expect(hotspot).to_be_visible()
+            previous = canvas.element_handle()
+            assert previous
+            page.locator('[data-test="save-entry"] a').click()
+            expect(canvas).to_have_count(0)
+            page.wait_for_function(
+                "c => c.getContext('webgl2').isContextLost()", arg=previous
+            )
+            previous.dispose()
             page.close()
+        (out / "metrics.json").write_text(json.dumps(results, indent=2) + "\n")
         print(
-            "Passed: Edge",
+            "Passed: Chromium",
             browser.version,
             "WebGL2, both roles, hotspot, clip, reload, context recovery",
         )

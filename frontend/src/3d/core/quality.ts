@@ -1,0 +1,103 @@
+export const qualityProfiles = {
+  'pc-high': { frameMs: 1000 / 60, dpr: 2, pixels: 580_000, detail: true, flicker: 0.065 },
+  'pc-standard': { frameMs: 1000 / 60, dpr: 1.5, pixels: 330_000, detail: true, flicker: 0.04 },
+  'mobile-standard': {
+    frameMs: 1000 / 30,
+    dpr: 1.25,
+    pixels: 190_000,
+    detail: true,
+    flicker: 0.025,
+  },
+  'mobile-low': { frameMs: 1000 / 30, dpr: 1, pixels: 100_000, detail: false, flicker: 0 },
+} as const
+export type Quality = keyof typeof qualityProfiles
+export type RenderTier = Quality | 'static'
+
+const nextTier: Record<Quality, RenderTier> = {
+  'pc-high': 'pc-standard',
+  'pc-standard': 'mobile-low',
+  'mobile-standard': 'mobile-low',
+  'mobile-low': 'static',
+}
+
+export function chooseQuality(width: number, cpu: number, requested?: string): Quality {
+  if (requested && Object.hasOwn(qualityProfiles, requested)) return requested as Quality
+  if (width < 550) return cpu >= 6 ? 'mobile-standard' : 'mobile-low'
+  return cpu >= 8 ? 'pc-high' : 'pc-standard'
+}
+
+export function pixelRatio(
+  profile: (typeof qualityProfiles)[Quality],
+  width: number,
+  height: number,
+  dpr: number,
+) {
+  return Math.min(profile.dpr, dpr, Math.sqrt(profile.pixels / (width * height)))
+}
+
+export function frameScheduler() {
+  // Common RAF timestamps are quantized. The tolerance applies to the deadline,
+  // so early callbacks do not shift the schedule on later refreshes.
+  const toleranceMs = 0.5
+  let origin: number | undefined
+  let lastTime = -Infinity
+  let nextFrame = 0
+  return {
+    reset() {
+      origin = undefined
+      lastTime = -Infinity
+      nextFrame = 0
+    },
+    due(time: number, frameMs: number) {
+      if (origin === undefined || time < lastTime) {
+        origin = time
+        nextFrame = 0
+      }
+      lastTime = time
+      const scheduled = Math.floor((time - origin + toleranceMs) / frameMs)
+      if (scheduled < nextFrame) return false
+      // Consume all expired deadlines, allowing at most one draw per RAF.
+      nextFrame = scheduled + 1
+      return true
+    },
+  }
+}
+
+export function watchFrameBudget(initial: Quality) {
+  let tier: RenderTier = initial
+  let slowWindows = 0
+  let start: number | undefined
+  let last: number | undefined
+  let intervals = 0
+  function reset() {
+    start = last = undefined
+    intervals = 0
+    slowWindows = 0
+  }
+  return {
+    reset,
+    get tier() {
+      return tier
+    },
+    sample(time: number): RenderTier {
+      if (tier === 'static') return tier
+      // Suspended RAF streams can jump even without a visibility event.
+      if (last !== undefined && (time < last || time - last >= 1000)) reset()
+      if (start === undefined) start = time
+      else intervals++
+      last = time
+      const elapsed = time - start
+      if (elapsed < 5000) return tier
+      // Present intervals naturally alternate between adjacent refresh multiples
+      // at rates such as 75 Hz. Measure sustained throughput, not their p95.
+      slowWindows = elapsed / intervals > qualityProfiles[tier].frameMs * 1.35 ? slowWindows + 1 : 0
+      intervals = 0
+      start = time
+      if (slowWindows === 2) {
+        tier = nextTier[tier]
+        reset()
+      }
+      return tier
+    },
+  }
+}

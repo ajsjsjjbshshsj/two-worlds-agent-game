@@ -9,6 +9,8 @@
 .gitignore text eol=lf
 .gitattributes text eol=lf
 *.png binary
+*.blend binary
+*.glb binary
 /frontend/public/pwa/offline.js text eol=lf
 
 # Published snapshots are sealed as raw bytes; newline conversion breaks SHA256.

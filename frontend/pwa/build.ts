@@ -70,6 +70,12 @@ export function safePwa(): Plugin {
       for (const file of [...icons, 'pwa/offline.css', 'pwa/offline.js'])
         files.set(file, readFileSync(resolve(root, 'public', file)))
       for (const [file, asset] of Object.entries(bundle)) {
+        // An opt-in build must still open the ordinary game without downloading Three.
+        if (
+          asset.type === 'chunk' &&
+          asset.moduleIds.some((id) => id.includes('/node_modules/three/'))
+        )
+          continue
         if (/^assets\/[a-zA-Z0-9_-]+\.(?:js|css)$/.test(file))
           files.set(file, asset.type === 'chunk' ? asset.code : asset.source)
       }

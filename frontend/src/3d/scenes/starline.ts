@@ -1,5 +1,19 @@
-import { BoxGeometry, Color, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three'
+import { BufferGeometry, Color, Material, Mesh, Object3D, Texture, Vector3 } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import platformUrl from '../assets/starline/survey_a.glb?url'
+import cabUrl from '../assets/starline/survey_b.glb?url'
 import type { GameSnapshot } from '../../types/game'
+
+// Both GLBs are public downloads. Role selection only chooses the backdrop.
+// Private clues and live readings must come from the authorized game projection.
+export const stationDevices = {
+  echo_gate: '查看回声闸',
+  platform: '查看站台道岔',
+  power_panel: '查看能源面板',
+} as const
+export type StationDevice = keyof typeof stationDevices
+const deviceKeys = (platform: boolean): StationDevice[] =>
+  platform ? ['echo_gate', 'platform'] : ['power_panel']
 
 export function starlineView(
   snapshot: Pick<GameSnapshot, 'script_id' | 'role' | 'scene_id' | 'presentation' | 'personal'>,
@@ -7,86 +21,76 @@ export function starlineView(
   if (snapshot.script_id !== 'starline') return null
   const platform = snapshot.role === 'a'
   const values = new Map(snapshot.presentation.visual_state?.map(({ id, value }) => [id, value]))
-  const device = platform ? 'echo_gate' : 'power_panel'
   return {
     platform,
     stage: snapshot.scene_id,
     gate: platform ? values.get('gate_position') : undefined,
     echo: !platform && values.get('echo_available') === true,
     connected: values.get('rail_connected') === true,
-    hotspot: Object.hasOwn(snapshot.personal.devices, device) ? device : null,
+    hotspots: deviceKeys(platform).filter((id) => Object.hasOwn(snapshot.personal.devices, id)),
   }
 }
 export type StationView = NonNullable<ReturnType<typeof starlineView>>
 
-// One metre per unit. Only generic architecture is shared across the two sets.
-export function createStation(view: StationView) {
-  const root = new Group()
-  const geometry = new BoxGeometry()
-  const materials = new Map<number, MeshStandardMaterial>()
-  function box(x: number, y: number, z: number, w: number, h: number, d: number, color: number) {
-    let material = materials.get(color)
-    if (!material) {
-      material = new MeshStandardMaterial({ color, roughness: 0.78, metalness: 0.22 })
-      materials.set(color, material)
+export function disposeModel(root: Object3D) {
+  const geometries = new Set<BufferGeometry>()
+  const materials = new Set<Material>()
+  const textures = new Set<Texture>()
+  root.traverse((object) => {
+    if (!(object instanceof Mesh)) return
+    geometries.add(object.geometry)
+    for (const mat of Array.isArray(object.material) ? object.material : [object.material]) {
+      materials.add(mat)
+      for (const value of Object.values(mat)) if (value instanceof Texture) textures.add(value)
     }
-    const mesh = new Mesh(geometry, material)
-    mesh.scale.set(w, h, d)
-    mesh.position.set(x, y, z)
-    root.add(mesh)
-    return mesh
+  })
+  const images = new Set<ImageBitmap>()
+  for (const texture of textures) {
+    if (typeof texture.image?.close === 'function') images.add(texture.image)
+    texture.dispose()
   }
-  const steel = 0x506677
-  box(0, -0.5, 0, 17, 0.8, 26, 0x1e2b37)
-  for (const x of [-1, 1]) {
-    box(x, 0.12, -7, 0.09, 0.12, 10, steel)
-    box(x, 0.12, 4, 0.09, 0.12, 8, steel)
-  }
-  // Receding portal frames keep the rail corridor legible through the cab window.
-  for (const z of [-6, -10, -14]) {
-    for (const x of [-2.7, 2.7]) {
-      box(x, 1.8, z, 0.24, 3.6, 0.3, steel)
-      box(x, 2.8, z + 0.2, 0.18, 0.5, 0.12, 0xe8bd80)
+  for (const image of images) image.close()
+  for (const material of materials) material.dispose()
+  for (const geometry of geometries) geometry.dispose()
+}
+
+export async function loadStation(view: StationView, signal: AbortSignal) {
+  const response = await fetch(view.platform ? platformUrl : cabUrl, { signal })
+  if (!response.ok) throw new Error('Scene download failed')
+  const { scene: root } = await new GLTFLoader().parseAsync(await response.arrayBuffer(), '')
+  try {
+    signal.throwIfAborted()
+    const key = view.platform ? 'echo_gate' : 'power_panel'
+    const device = root.getObjectByName('devices')?.getObjectByName(key)
+    const anchors = deviceKeys(view.platform).map((id) => {
+      const anchor = root.getObjectByName('anchors')?.getObjectByName('anchor_' + id)
+      if (!anchor || !root.getObjectByName('devices')?.getObjectByName(id))
+        throw new Error('Missing station device')
+      return { id, position: anchor.getWorldPosition(new Vector3()) }
+    })
+    const bridge = root.getObjectByName('rail_insert')
+    if (!device || !bridge) throw new Error('Incomplete station')
+    const lamp = device.getObjectByName('instrument_lamp')
+    function update(next: StationView) {
+      if (next.platform)
+        device!.rotation.y = next.gate === 'east' ? 0.9 : next.gate === 'west' ? -0.9 : 0
+      if (lamp) lamp.visible = next.echo
+      bridge!.visible = next.connected
     }
-    box(0, 3.7, z, 5.6, 0.3, 0.3, steel)
-  }
-  for (let z = -11; z < 9; z += 1) box(0, 0, z, 2.7, 0.12, 0.22, 0x564846)
-  const bridge = box(0, 0.23, -1, 2.5, 0.18, 2, 0xc2a267)
-  if (view.platform) {
-    box(-1.9, 0.64, 1, 0.3, 1.28, 0.3, steel)
-    box(-3, 0.4, 0, 3.2, 0.8, 19, 0x645c55)
-    for (let z = -8; z <= 4; z += 4) {
-      box(-3, 2.4, z, 0.18, 4, 0.18, steel)
-      box(-2.7, 4.35, z, 1.2, 0.12, 0.38, 0xf4c27d)
+    update(view)
+    return {
+      platform: view.platform,
+      root,
+      update,
+      anchors,
+      lightingOrigin: device.getWorldPosition(new Vector3()),
+      sky: new Color(view.stage === 'survey' ? 0x263b50 : 0x53434d),
+      eye: view.platform ? new Vector3(-2.6, 2.14, 4.7) : new Vector3(0.1, 2.12, 2.5),
+      target: view.platform ? new Vector3(-0.6, 1.8, -6) : new Vector3(0, 1.54, -3.6),
+      dispose: () => disposeModel(root),
     }
-    box(-3, 4.6, -2, 3.6, 0.2, 15, 0x384454)
-  } else {
-    box(0, 0.72, 3.6, 5, 1.35, 1.6, 0x394951)
-    for (const x of [-1.6, -1.3, -1, 1, 1.3, 1.6]) {
-      box(x, 1.44, 3.8, 0.14, 0.13, 0.3, 0xc0ad90)
-    }
-    for (const x of [-2.6, 2.6]) box(x, 2.5, 3, 0.24, 5, 1.4, steel)
-    box(0, 4.8, 3, 5.4, 0.28, 1.4, steel)
-  }
-  const device = view.platform
-    ? box(-1.9, 1.25, 1, 1.8, 0.22, 0.22, 0xeb9a56)
-    : box(0, 1.52, 3.6, 1.6, 0.48, 0.5, 0x52aca7)
-  function update(next: StationView) {
-    device.rotation.y = next.gate === 'east' ? 0.9 : next.gate === 'west' ? -0.9 : 0
-    device.material.emissive.setHex(next.echo ? 0x18766d : 0)
-    bridge.visible = next.connected
-  }
-  update(view)
-  return {
-    root,
-    update,
-    anchor: device.position.clone().add(new Vector3(0, 0.45, 0)),
-    sky: new Color(view.stage === 'survey' ? 0x1c3043 : 0x53434d),
-    eye: view.platform ? new Vector3(5.6, 4.7, 7.5) : new Vector3(0.35, 3.25, 8.4),
-    target: view.platform ? new Vector3(-1.1, 1.4, -1) : new Vector3(0, 1.5, 0),
-    dispose() {
-      geometry.dispose()
-      for (const material of materials.values()) material.dispose()
-    },
+  } catch (error) {
+    disposeModel(root)
+    throw error
   }
 }
