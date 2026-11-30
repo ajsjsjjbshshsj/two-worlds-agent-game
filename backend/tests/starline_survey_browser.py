@@ -21,6 +21,12 @@ def play_live(root, api, ui):
     observe = """(() => {
         window.starlineCues = [];
         window.starlineSockets = [];
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function(type, options) {
+            return getContext.call(this, type, type === 'webgl2'
+                ? {...options, preserveDrawingBuffer: true}
+                : options);
+        };
         window.WebSocket = new Proxy(window.WebSocket, {
             construct(target, args) {
                 const socket = new target(...args);
@@ -88,6 +94,11 @@ def exercise_survey(pages, both_see, *, live=False):
     def cue(page, name):
         page.wait_for_function("(name) => window.starlineCues.includes(name)", arg=name)
 
+    def pixels(canvas):
+        # Capture the rendered WebGL pixels without scrolling the player or
+        # waiting for Playwright's element screenshot stability checks.
+        return canvas.evaluate("(canvas) => canvas.toDataURL()")
+
     expect(b.get_by_role("button", name="开启测量批次")).to_have_count(0)
     for version, page in enumerate(pages, 1):
         page.locator('form[data-kind="inspect"] button').click()
@@ -106,15 +117,14 @@ def exercise_survey(pages, both_see, *, live=False):
         for page, status in zip(pages, statuses, strict=True):
             expect(status).to_have_attribute("data-echo-verified", "false")
             assert "echo-verified" not in page.evaluate("window.starlineCues")
-        before = [canvas.screenshot() for canvas in canvases]
+        before = [pixels(canvas) for canvas in canvases]
     press(station, "朝候车厅展开")
     see(5)
     if live:
         cue(station, "baffle")
         cue(train, "sonar")
         assert all(
-            old != canvas.screenshot()
-            for old, canvas in zip(before, canvases, strict=True)
+            old != pixels(canvas) for old, canvas in zip(before, canvases, strict=True)
         )
         assert "sonar" not in station.evaluate("window.starlineCues")
         assert "baffle" not in train.evaluate("window.starlineCues")
@@ -260,7 +270,7 @@ def exercise_survey(pages, both_see, *, live=False):
         # A recovered an already-published state and must not replay its cue.
         expect(canvases[0]).not_to_have_attribute("data-cue", re.compile(".+"))
         assert "published" not in station.evaluate("window.starlineCues")
-        before = [canvas.screenshot() for canvas in canvases]
+        before = [pixels(canvas) for canvas in canvases]
         print(
             "Starline live S03: offline publication and WebSocket recovery passed",
             flush=True,
@@ -274,8 +284,7 @@ def exercise_survey(pages, both_see, *, live=False):
     if live:
         phase("installed")
         assert all(
-            old != canvas.screenshot()
-            for old, canvas in zip(before, canvases, strict=True)
+            old != pixels(canvas) for old, canvas in zip(before, canvases, strict=True)
         )
         cue(train, "installed")
         cue(station, "installed")

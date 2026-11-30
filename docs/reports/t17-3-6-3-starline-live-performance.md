@@ -25,7 +25,7 @@
 
 ## 复现
 
-安装项目锁定的 Python、Node 依赖及 Playwright Chromium 后，在 `backend` 运行 `uv run --locked python -m tests.starline_survey_browser --3d`。可用 `CHROMIUM_PATH` 指定本机 Chromium 系浏览器。脚本启动临时 SQLite 和测试发布库、API、Vite 及两个独立浏览器上下文。它从两人检查设备开始，执行错误采样与正确复核，完成测量批次，检查角色私有画面，让 A 离线并由 B 发布，再恢复 A、安装导轨并刷新两边。脚本比较真实画布截图，并检查装置反馈、公开阶段、无历史重放及 390 px 视口。
+安装项目锁定的 Python、Node 依赖及 Playwright Chromium 后，在 `backend` 运行 `uv run --locked python -m tests.starline_survey_browser --3d`。可用 `CHROMIUM_PATH` 指定本机 Chromium 系浏览器。脚本启动临时 SQLite 和测试发布库、API、Vite 及两个独立浏览器上下文。它从两人检查设备开始，执行错误采样与正确复核，完成测量批次，检查角色私有画面，让 A 离线并由 B 发布，再恢复 A、安装导轨并刷新两边。脚本比较 WebGL 画布绘制的像素，并检查装置反馈、公开阶段、无历史重放及 390 px 视口。
 
 手动复现按 [本地试玩指南](../playtest/local-play-guide.md) 启动独立试玩环境。在两个独立浏览器会话创建或打开同一个星轨 1.2.0 存档，各自加 `?preview=3d`。可用 `&quality=mobile-low` 查看低画质，或在浏览器启用减少动态效果查看无动画状态。移除预览参数可使用原页面。
 
