@@ -254,6 +254,7 @@ jobs:
           uv run --locked python -m tests.lighthouse_tide_browser
           uv run --locked python -m tests.starline_echo_browser
           uv run --locked python -m tests.starline_survey_browser
+          uv run --locked python -m tests.starline_survey_browser --3d
       - name: Local Demo from UI registration through S03 and a backend restart
         if: matrix.storage == 'sqlite'
         run: |

@@ -565,7 +565,8 @@ export const useGameStore = defineStore('game', () => {
       if (!sameSave(s, next) || next.version < s.version)
         throw new ApiError(200, 'INVALID_RESPONSE', false)
       if (reconciliation) accept(next, { restored: true })
-      else if (!snapshot.value || next.version >= snapshot.value.version) snapshot.value = next
+      else if (!snapshot.value || next.version >= snapshot.value.version)
+        snapshot.value = { ...next, from_command: true }
       await clearPending('accepted', '服务器已确认原操作。')
     } catch (e) {
       if (g === generation) {
