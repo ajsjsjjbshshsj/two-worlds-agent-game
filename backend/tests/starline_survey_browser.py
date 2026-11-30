@@ -317,18 +317,17 @@ def exercise_survey(pages, both_see, *, live=False):
         assert all(
             old != pixels(canvas) for old, canvas in zip(before, canvases, strict=True)
         )
-        for page in pages:
-            phase_result = page.wait_for_function(
-                """() => {
-                if (window.starlineCues.includes('installed')) return 'animated';
-                if (document.querySelector('canvas[data-engine]').dataset.quality === 'static')
-                    return 'static';
-                return null;
-            }""",
-                polling=100,
-            ).json_value()
-            if phase_result == "static":
-                print("Starline installed: software renderer reached static quality")
+        # A normal HTTP poll may deliver version 23 before the WebSocket.
+        # A later duplicate must not play an animation for that restored state.
+        # Both delivery paths must draw the installed rail in the actual canvas.
+        installed_cues = [
+            page.evaluate(
+                "window.starlineCues.filter(cue => cue === 'installed').length"
+            )
+            for page in pages
+        ]
+        assert all(count <= 1 for count in installed_cues)
+        print(f"Starline installed: A/B animation counts {installed_cues}", flush=True)
     for page, panel in ((station, a), (train, b)):
         expect(panel.get_by_text("导轨已安装，回声闸已锁定。")).to_be_visible()
         page.reload()
