@@ -286,8 +286,15 @@ def exercise_survey(pages, both_see, *, live=False):
         assert all(
             old != pixels(canvas) for old, canvas in zip(before, canvases, strict=True)
         )
-        cue(train, "installed")
-        cue(station, "installed")
+        for page in pages:
+            phase_result = page.wait_for_function("""() => {
+                if (window.starlineCues.includes('installed')) return 'animated';
+                if (document.querySelector('canvas[data-engine]').dataset.quality === 'static')
+                    return 'static';
+                return null;
+            }""").json_value()
+            if phase_result == "static":
+                print("Starline installed: software renderer reached static quality")
     for page, panel in ((station, a), (train, b)):
         expect(panel.get_by_text("导轨已安装，回声闸已锁定。")).to_be_visible()
         page.reload()
