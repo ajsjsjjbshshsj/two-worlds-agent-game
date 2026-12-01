@@ -144,10 +144,11 @@ function discardOriginal() {
             identity.sessionGeneration,
             game.snapshot.id,
             game.snapshot.role,
-            game.snapshot.scene_id,
+            game.snapshot.script_version,
           ].join('/')
         "
         :snapshot="game.snapshot"
+        :connected="game.realtime === 'live' || game.realtime === 'http'"
         @focus-device="focusDevice"
       />
       <SceneRenderer

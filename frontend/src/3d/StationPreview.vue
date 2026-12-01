@@ -2,12 +2,24 @@
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { mountStation } from './core/host'
 import { loadStation, stationDevices, starlineView } from './scenes/starline'
+import { starlineLiveView } from './scenes/starline-live'
 import type { GameSnapshot } from '../types/game'
 import CutscenePreview from './cutscenes/CutscenePreview.vue'
 import clip from './assets/track-study.webm?url'
-const props = defineProps<{ snapshot: GameSnapshot }>()
+const props = defineProps<{ snapshot: GameSnapshot; connected: boolean }>()
 const emit = defineEmits<{ focusDevice: [id: string] }>()
-const view = computed(() => starlineView(props.snapshot))
+const view = computed(() => {
+  const base = starlineView(props.snapshot)
+  return base && { ...base, live: starlineLiveView(props.snapshot) }
+})
+const phaseText = {
+  no_batch: '等待测量批次',
+  collecting: '正在测量',
+  ready_to_verify: '双样本已就绪',
+  verified: '定位已复核',
+  published: '施工位置已发布',
+  installed: '导轨已安装',
+}
 const canvas = ref<HTMLCanvasElement>(),
   markers = ref<HTMLButtonElement[]>([]),
   failed = ref(false)
@@ -55,6 +67,7 @@ async function start() {
           failed.value = true
           release()
         },
+        () => props.connected,
       )
     } catch (error) {
       station.dispose()
@@ -69,6 +82,12 @@ async function start() {
 }
 onMounted(start)
 onBeforeUnmount(release)
+watch(
+  () => props.connected,
+  (connected) => {
+    if (!connected) host?.cancelPerformance()
+  },
+)
 watch(
   view,
   (v) => {
@@ -100,18 +119,32 @@ watch(
         <span class="hotspot-label" aria-hidden="true">{{ stationDevices[device] }}</span>
       </button>
     </div>
+    <p
+      v-if="ready && view.live"
+      role="status"
+      class="station-status"
+      :data-survey-phase="view.live.phase"
+      :data-echo-verified="view.live.echoVerified"
+    >
+      {{ view.live.echoVerified ? '轨道回声已验证' : '轨道回声待验证' }} ·
+      {{ phaseText[view.live.phase] }}
+      <span v-if="view.live.segment"> · {{ view.live.segment }}</span>
+    </p>
     <p v-if="!ready && !failed" role="status">正在载入本侧场景…</p>
     <p v-if="failed" role="status">
       三维画面不可用，可使用下方场景和设备。
       <button type="button" @click="retry">重试三维画面</button>
     </p>
-    <CutscenePreview :src="clip" />
+    <CutscenePreview :key="snapshot.scene_id" :src="clip" />
   </section>
 </template>
 <style scoped>
 .stage {
   position: relative;
   background: #1c3043;
+}
+.station-status {
+  margin: 0.35rem 0 0.65rem;
 }
 canvas {
   display: block;

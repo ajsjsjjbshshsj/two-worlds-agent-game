@@ -84,7 +84,7 @@ def server(root, env, address):
             assert process.poll() is None
             try:
                 return ok(http.get("/api/scripts"))
-            except httpx.ConnectError:
+            except (httpx.ConnectError, httpx.ConnectTimeout):
                 return False
 
         try:

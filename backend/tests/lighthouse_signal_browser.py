@@ -24,7 +24,7 @@ from tests.restart_support import config, register, server, until
 def ready(url):
     try:
         return httpx.get(url, timeout=1, trust_env=False).is_success
-    except httpx.ConnectError:
+    except (httpx.ConnectError, httpx.TimeoutException):
         return False
 
 
@@ -36,7 +36,6 @@ def main():
 
 
 def serve(scenario, version, *, story="lighthouse"):
-
     frontend = Path(__file__).resolve().parents[2] / "frontend"
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -80,7 +79,17 @@ def serve(scenario, version, *, story="lighthouse"):
 
 
 @contextmanager
-def game_pages(root, api, ui, version, *, mobile=False, story="lighthouse"):
+def game_pages(
+    root,
+    api,
+    ui,
+    version,
+    *,
+    mobile=False,
+    story="lighthouse",
+    preview=False,
+    init_script=None,
+):
     with httpx.Client(base_url=api, trust_env=False) as http:
         game = Platform(http, lambda: None)
         a = register(http, root, unique_email(), "守灯人")
@@ -89,8 +98,13 @@ def game_pages(root, api, ui, version, *, mobile=False, story="lighthouse"):
         save = game.save(a, pair, script=story, version=version)
 
     with sync_playwright() as playwright:
+        executable = os.environ.get("CHROMIUM_PATH")
         browser = playwright.chromium.launch(
-            executable_path=os.environ.get("CHROMIUM_PATH")
+            executable_path=executable,
+            channel="chromium" if preview and not executable else None,
+            args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+            if preview
+            else [],
         )
         pages = []
         for index, actor in enumerate((a, b)):
@@ -107,7 +121,9 @@ def game_pages(root, api, ui, version, *, mobile=False, story="lighthouse"):
                 ]
             )
             page = context.new_page()
-            page.goto(f"{ui}/saves/{save['id']}")
+            if init_script:
+                page.add_init_script(init_script)
+            page.goto(f"{ui}/saves/{save['id']}" + ("?preview=3d" if preview else ""))
             heading = "信号验证" if story == "lighthouse" else "把回声送出去"
             expect(page.get_by_role("heading", name=heading)).to_be_visible()
             pages.append(page)
@@ -123,6 +139,7 @@ def disconnect(page, websocket):
     closed = []
     websocket.on("close", lambda _: closed.append(True))
     page.context.set_offline(True)
+    page.wait_for_function("navigator.onLine === false")
     deadline = monotonic() + 8
     while not closed and monotonic() < deadline:
         page.wait_for_timeout(25)

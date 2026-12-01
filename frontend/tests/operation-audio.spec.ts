@@ -93,6 +93,18 @@ it('disabled operation events are consumed without delayed playback', async () =
   await flushPromises()
   expect(played).not.toHaveBeenCalled()
 })
+it('plays an authorized operation event once after the matching live WebSocket snapshot', async () => {
+  const { audio, played } = setup()
+  audio.update(snapshot(1), 1)
+  audio.enable()
+  const live = { ...snapshot(2), from_realtime: true } as const
+  audio.update(live, 1)
+  const confirmed = { ...live, audio_events: [event(2)] }
+  audio.update(confirmed, 1)
+  audio.update(confirmed, 1)
+  await flushPromises()
+  expect(played).toHaveBeenCalledTimes(1)
+})
 it('read response cannot smuggle historical command events', async () => {
   vi.stubGlobal(
     'fetch',
@@ -146,7 +158,11 @@ it('successful envelope retains authorized events while an idempotent retry has 
     kind: 'set_emitter',
     args: { angle: 90 },
   }
-  expect((await gameApi.submit('save_one', command)).audio_events).toEqual([event(2)])
+  expect(await gameApi.submit('save_one', command)).toMatchObject({
+    duplicate: false,
+    acceptedVersion: 2,
+    snapshot: { version: 2, audio_events: [event(2)] },
+  })
   vi.stubGlobal(
     'fetch',
     vi
@@ -155,7 +171,59 @@ it('successful envelope retains authorized events while an idempotent retry has 
         json({ ...envelope, receipt: { ...envelope.receipt, duplicate: true }, audio_events: [] }),
       ),
   )
-  expect((await gameApi.submit('save_one', command)).audio_events ?? []).toEqual([])
+  const duplicate = await gameApi.submit('save_one', command)
+  expect(duplicate).toMatchObject({ duplicate: true, acceptedVersion: 2, snapshot: { version: 2 } })
+  expect(duplicate.snapshot.audio_events ?? []).toEqual([])
+})
+it.each([
+  { request_id: 'other' },
+  { accepted_version: '2' },
+  { accepted_version: 2.5 },
+  { accepted_version: 3 },
+  { accepted_version: 1 },
+])('rejects malformed or mismatched receipt fields %j', async (invalid) => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      json({
+        save: snapshot('accepted_version' in invalid && invalid.accepted_version === 3 ? 3 : 2),
+        receipt: {
+          request_id: 'TEST',
+          accepted_version: 2,
+          status: 'accepted',
+          duplicate: false,
+          ...invalid,
+        },
+      }),
+    ),
+  )
+  await expect(
+    gameApi.submit('save_one', {
+      request_id: 'TEST',
+      expected_version: 1,
+      kind: 'set_emitter',
+      args: {},
+    }),
+  ).rejects.toMatchObject({ code: 'INVALID_RESPONSE' })
+})
+it('rejects a receipt accepted after the returned save version', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      json({
+        save: snapshot(1),
+        receipt: { request_id: 'TEST', accepted_version: 2, status: 'accepted', duplicate: true },
+      }),
+    ),
+  )
+  await expect(
+    gameApi.submit('save_one', {
+      request_id: 'TEST',
+      expected_version: 1,
+      kind: 'set_emitter',
+      args: {},
+    }),
+  ).rejects.toMatchObject({ code: 'INVALID_RESPONSE' })
 })
 it('rejected requests cannot produce a success event', async () => {
   vi.stubGlobal(

@@ -1,8 +1,10 @@
-import { BufferGeometry, Color, Material, Mesh, Object3D, Texture, Vector3 } from 'three'
+import { BufferGeometry, Color, Line, Material, Mesh, Object3D, Texture, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import platformUrl from '../assets/starline/survey_a.glb?url'
 import cabUrl from '../assets/starline/survey_b.glb?url'
 import type { GameSnapshot } from '../../types/game'
+import { createStarlineEffects } from './starline-effects'
+import type { StarlineLiveView } from './starline-live'
 
 // Both GLBs are public downloads. Role selection only chooses the backdrop.
 // Private clues and live readings must come from the authorized game projection.
@@ -30,14 +32,16 @@ export function starlineView(
     hotspots: deviceKeys(platform).filter((id) => Object.hasOwn(snapshot.personal.devices, id)),
   }
 }
-export type StationView = NonNullable<ReturnType<typeof starlineView>>
+export type StationView = NonNullable<ReturnType<typeof starlineView>> & {
+  live?: StarlineLiveView | null
+}
 
 export function disposeModel(root: Object3D) {
   const geometries = new Set<BufferGeometry>()
   const materials = new Set<Material>()
   const textures = new Set<Texture>()
   root.traverse((object) => {
-    if (!(object instanceof Mesh)) return
+    if (!(object instanceof Mesh || object instanceof Line)) return
     geometries.add(object.geometry)
     for (const mat of Array.isArray(object.material) ? object.material : [object.material]) {
       materials.add(mat)
@@ -71,11 +75,18 @@ export async function loadStation(view: StationView, signal: AbortSignal) {
     const bridge = root.getObjectByName('rail_insert')
     if (!device || !bridge) throw new Error('Incomplete station')
     const lamp = device.getObjectByName('instrument_lamp')
-    function update(next: StationView) {
+    const lightingOrigin = device.getWorldPosition(new Vector3())
+    const sky = new Color()
+    const effects = view.live
+      ? createStarlineEffects(root, lightingOrigin, bridge, view.platform)
+      : null
+    function update(next: StationView, animate = false, at = 0) {
       if (next.platform)
         device!.rotation.y = next.gate === 'east' ? 0.9 : next.gate === 'west' ? -0.9 : 0
       if (lamp) lamp.visible = next.echo
       bridge!.visible = next.connected
+      sky.setHex(next.stage === 'survey' ? 0x263b50 : 0x53434d)
+      effects?.update(next.live ?? null, animate, at)
     }
     update(view)
     return {
@@ -83,8 +94,9 @@ export async function loadStation(view: StationView, signal: AbortSignal) {
       root,
       update,
       anchors,
-      lightingOrigin: device.getWorldPosition(new Vector3()),
-      sky: new Color(view.stage === 'survey' ? 0x263b50 : 0x53434d),
+      lightingOrigin,
+      sky,
+      effects,
       eye: view.platform ? new Vector3(-2.6, 2.14, 4.7) : new Vector3(0.1, 2.12, 2.5),
       target: view.platform ? new Vector3(-0.6, 1.8, -6) : new Vector3(0, 1.54, -3.6),
       dispose: () => disposeModel(root),

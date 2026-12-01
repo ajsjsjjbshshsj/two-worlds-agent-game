@@ -197,6 +197,133 @@ it('keeps a newer socket version across late HTTP reads and command acknowledgem
   expect(store.snapshot?.version).toBe(11)
 })
 
+it.each(['http-first', 'socket-first', 'duplicate', 'advance', 'advance-after-socket'] as const)(
+  'marks only a new command version as live when delivery is %s',
+  async (delivery) => {
+    const { store, socket, fetch } = await open()
+    socket.snapshot(game())
+    const response = deferred<Response>()
+    fetch.mockReturnValueOnce(response.promise)
+    const sending = store.submit('adjust', { angle: 90, pattern: 'pulse' })
+    await vi.waitFor(() => expect(store.pendingState).toBe('sending'))
+    const requestId = store.pending!.request_id
+    if (delivery === 'socket-first' || delivery === 'advance-after-socket')
+      socket.snapshot({ ...game(), version: 8 })
+    const beforeReceipt = store.snapshot
+    const jump = delivery === 'advance' || delivery === 'advance-after-socket'
+    const version = jump ? 9 : 8
+    response.resolve(
+      json({
+        receipt: {
+          request_id: requestId,
+          status: 'accepted',
+          accepted_version: 8,
+          duplicate: delivery === 'duplicate',
+        },
+        save: { ...game(), version },
+      }),
+    )
+    await sending
+    expect(store.pendingState).toBe('accepted')
+    expect(store.pending).toBeNull()
+    expect(store.snapshot?.version).toBe(version)
+    if (delivery === 'http-first') {
+      expect(store.snapshot).toHaveProperty('from_command', true)
+      expect(store.snapshot).not.toHaveProperty('restored')
+    } else {
+      expect(store.snapshot).not.toHaveProperty('from_command')
+      if (delivery === 'socket-first') {
+        expect(store.snapshot).toBe(beforeReceipt)
+        expect(store.snapshot).toHaveProperty('from_realtime', true)
+      } else {
+        expect(store.snapshot).toHaveProperty('restored', true)
+      }
+    }
+    const accepted = store.snapshot
+    socket.snapshot({ ...game(), version })
+    socket.snapshot({ ...game(), version })
+    expect(store.snapshot).toBe(accepted)
+    socket.snapshot({ ...game(), version: version + 1 })
+    expect(store.snapshot).toMatchObject({ version: version + 1, from_realtime: true })
+    expect(store.snapshot).not.toHaveProperty('from_command')
+    expect(store.snapshot).not.toHaveProperty('restored')
+  },
+)
+
+it('discards an in-flight command response after opening a different save', async () => {
+  const { store, socket, fetch } = await open()
+  socket.snapshot(game())
+  const response = deferred<Response>()
+  fetch.mockReturnValueOnce(response.promise)
+  const sending = store.submit('adjust', { angle: 90, pattern: 'pulse' })
+  await vi.waitFor(() => expect(store.pendingState).toBe('sending'))
+  const requestId = store.pending!.request_id
+  fetch.mockResolvedValueOnce(json({ ...game(), id: 'save_other', version: 1 }))
+  await store.open('save_other')
+  response.resolve(
+    json({
+      receipt: { request_id: requestId, status: 'accepted', accepted_version: 8, duplicate: false },
+      save: { ...game(), version: 8 },
+    }),
+  )
+  await sending
+  expect(store.snapshot).toMatchObject({ id: 'save_other', version: 1 })
+  expect(store.snapshot).not.toHaveProperty('from_command')
+  expect(store.pending).toBeNull()
+})
+
+it.each([8, 9])(
+  'keeps operation audio only for its matching live version, response v%i',
+  async (version) => {
+    const { store, socket, fetch } = await open()
+    socket.snapshot(game())
+    const response = deferred<Response>()
+    fetch.mockReturnValueOnce(response.promise)
+    const sending = store.submit('adjust', { angle: 90, pattern: 'pulse' })
+    await vi.waitFor(() => expect(store.pendingState).toBe('sending'))
+    const save = {
+      ...game(),
+      presentation: {
+        ...game().presentation,
+        operation_sfx: ['switch_click'],
+        cues: [
+          {
+            id: 'switch',
+            alt_text: 'Switch',
+            assets: [
+              { asset_id: 'switch_click', kind: 'sfx', alt_text: 'Click', transcript: null },
+            ],
+          },
+        ],
+      },
+    }
+    const sound = { accepted_version: 8, cue_id: 'switch', asset_id: 'switch_click' }
+    const command = store.pending!
+    socket.snapshot({ ...save, version: 8 })
+    response.resolve(
+      json({
+        receipt: {
+          request_id: command.request_id,
+          status: 'accepted',
+          accepted_version: 8,
+          duplicate: false,
+        },
+        save: { ...save, version },
+        audio_events: [sound],
+      }),
+    )
+    await sending
+    expect(store.snapshot?.version).toBe(version)
+    expect(store.snapshot).not.toHaveProperty('from_command')
+    if (version === 8) {
+      expect(store.snapshot).toMatchObject({ from_realtime: true, audio_events: [sound] })
+    } else {
+      expect(store.snapshot).toHaveProperty('restored', true)
+      expect(store.snapshot).not.toHaveProperty('audio_events')
+    }
+  },
+)
+
 it('shows the HTTP fallback on disconnect, and rechecks a server-revoked session', async () => {
   const { store, socket, fetch } = await open()
   socket.onclose?.(new CloseEvent('close', { code: 1006 }))
@@ -521,6 +648,7 @@ it('reloads the same UUID, coalesces checks and settles only on its matching rec
   expect(next.pending).toBeNull()
   expect(next.pendingState).toBe('accepted')
   expect(next.snapshot).toMatchObject({ version: 9, restored: true })
+  expect(next.snapshot).not.toHaveProperty('from_command')
   expect(next.snapshot).not.toHaveProperty('audio_events')
   expect(await readPending(scope)).toEqual({ status: 'empty' })
   newSocket.snapshot({ ...game(), version: 9 })

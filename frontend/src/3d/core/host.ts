@@ -22,6 +22,7 @@ export function mountStation(
   station: Awaited<ReturnType<typeof loadStation>>,
   place: (id: StationDevice, x: number, y: number) => void,
   lost: () => void,
+  connected: () => boolean,
 ) {
   const requested = new URLSearchParams(location.search).get('quality') ?? undefined
   const budget = watchFrameBudget(
@@ -33,7 +34,8 @@ export function mountStation(
   renderer.toneMappingExposure = station.platform ? 1.04 : 1.12
   const scene = new Scene()
   scene.background = station.sky
-  scene.fog = new FogExp2(station.sky, station.platform ? 0.043 : 0.058)
+  const fog = new FogExp2(station.sky, station.platform ? 0.043 : 0.058)
+  scene.fog = fog
   const key = new DirectionalLight(new Color(station.platform ? 0xffd0a0 : 0xb0e7ff), 2.35)
   key.position.set(station.platform ? 3 : -4, 5, 2)
   const ambient = station.platform
@@ -46,8 +48,16 @@ export function mountStation(
   const point = station.lightingOrigin.clone()
   const lookAt = station.target.clone()
   const schedule = frameScheduler()
+  const motionAllowed = () => !document.hidden && !reduced.matches && budget.tier !== 'static'
   function draw(time: number) {
     if (document.hidden) return
+    fog.color.copy(station.sky)
+    const cue = station.effects?.frame(time || performance.now(), motionAllowed() && connected())
+    if (cue) {
+      if (canvas.dataset.cue !== cue) canvas.dataset.cue = cue
+    } else if (canvas.dataset.cue) {
+      delete canvas.dataset.cue
+    }
     key.intensity = 2.35 + (time && !reduced.matches ? Math.sin(time / 970) * profile.flicker : 0)
     camera.position.copy(station.eye)
     lookAt.copy(station.target)
@@ -100,6 +110,7 @@ export function mountStation(
     )
   }
   function refreshMotion() {
+    station.effects?.cancel()
     animate()
     draw(0)
   }
@@ -112,7 +123,11 @@ export function mountStation(
   animate()
   return {
     update(view: StationView) {
-      station.update(view)
+      station.update(view, motionAllowed() && connected(), performance.now())
+      draw(0)
+    },
+    cancelPerformance() {
+      station.effects?.cancel()
       draw(0)
     },
     dispose() {

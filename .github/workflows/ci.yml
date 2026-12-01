@@ -254,6 +254,10 @@ jobs:
           uv run --locked python -m tests.lighthouse_tide_browser
           uv run --locked python -m tests.starline_echo_browser
           uv run --locked python -m tests.starline_survey_browser
+      - name: Starline S02/S03 live 3D over SQLite
+        if: matrix.storage == 'sqlite'
+        timeout-minutes: 8
+        run: cd backend && uv run --locked python -m tests.starline_survey_browser --3d
       - name: Local Demo from UI registration through S03 and a backend restart
         if: matrix.storage == 'sqlite'
         run: |
@@ -268,6 +272,10 @@ jobs:
           trap 'kill "$vite_pid" 2>/dev/null || true' EXIT
           curl --fail --silent --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:5199/ > /dev/null
           uv run --project backend --locked python frontend/e2e/starline_3d.py
+      - name: Starline install receipt recovery after a lost response
+        if: matrix.storage == 'sqlite'
+        timeout-minutes: 8
+        run: cd backend && uv run --locked python -m tests.starline_survey_browser --lost-install-response
       - name: Remove the isolated Demo containers and test volume
         if: always() && matrix.storage == 'sqlite'
         run: docker compose -p tw55-qa -f compose.demo.yml down -v

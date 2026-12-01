@@ -166,7 +166,7 @@ export const useGameStore = defineStore('game', () => {
   }
   function accept(
     next: GameSnapshot,
-    metadata: Partial<Pick<GameSnapshot, 'from_realtime' | 'restored'>> = {},
+    metadata: Partial<Pick<GameSnapshot, 'from_realtime' | 'from_command' | 'restored'>> = {},
   ) {
     const version = snapshot.value?.version ?? -1
     if (next.version > version) snapshot.value = { ...next, ...metadata }
@@ -541,6 +541,8 @@ export const useGameStore = defineStore('game', () => {
     )
       return
     const g = generation
+    const liveCommand = !reconciliation && !recovered.value
+    const firstAttempt = pendingState.value === 'prepared'
     busy.value = true
     try {
       if (persisted.value) {
@@ -560,12 +562,32 @@ export const useGameStore = defineStore('game', () => {
       pendingNotice.value = persisted.value
         ? '正在等待服务器回执。'
         : '此操作仅在本页保留，刷新后无法自动确认。'
-      const next = await gameApi.submit(s.id, command)
+      const { snapshot: next, duplicate, acceptedVersion } = await gameApi.submit(s.id, command)
       if (g !== generation) return
-      if (!sameSave(s, next) || next.version < s.version)
+      const current = snapshot.value
+      if (!current || !sameSave(s, next) || !sameSave(current, next) || next.version < s.version)
         throw new ApiError(200, 'INVALID_RESPONSE', false)
-      if (reconciliation) accept(next, { restored: true })
-      else if (!snapshot.value || next.version >= snapshot.value.version) snapshot.value = next
+      const fresh = liveCommand && !duplicate && acceptedVersion === next.version && canAct.value
+      if (next.version > current.version) {
+        // A same-page retry can be the server's first acceptance. Preserve its
+        // confirmed sound, but reserve the 3D command marker for first attempts.
+        if (fresh && next.version === current.version + 1)
+          accept(next, firstAttempt ? { from_command: true } : {})
+        else {
+          const { audio_events: _events, ...state } = next
+          accept(state, { restored: true })
+        }
+      } else if (
+        fresh &&
+        next.version === current.version &&
+        current.from_realtime &&
+        !current.restored &&
+        next.audio_events?.length
+      ) {
+        // The socket already delivered this version. Add only the command's
+        // validated operation sounds and keep the original scene delivery metadata.
+        snapshot.value = { ...current, audio_events: next.audio_events }
+      }
       await clearPending('accepted', '服务器已确认原操作。')
     } catch (e) {
       if (g === generation) {
