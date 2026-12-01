@@ -1,8 +1,12 @@
-"""Exercise Lighthouse role cutscenes over real SQLite, HTTP, WS and Chromium."""
+"""Run the same dual-browser route against SQLite or an isolated Mongo database."""
 
+import argparse
+import os
 from urllib.parse import urlparse
+from uuid import uuid4
 
 from playwright.sync_api import expect
+from pymongo import MongoClient
 
 from tests.lighthouse_signal_browser import serve
 from tests.lighthouse_tide_browser import play
@@ -245,10 +249,29 @@ def rejected(page, click, code):
     assert not response.ok and response.json()["error"]["code"] == code
 
 
+def scenario(root, api, ui):
+    play(root, api, ui, decorate=decorate, init_script=OBSERVE, rejected=rejected)
+
+
 if __name__ == "__main__":
-    serve(
-        lambda *args: play(
-            *args, decorate=decorate, init_script=OBSERVE, rejected=rejected
-        ),
-        "1.2.0",
-    )
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--storage", choices=("sqlite", "mongo"), default="sqlite")
+    if parser.parse_args().storage == "sqlite":
+        serve(scenario, "1.2.0")
+    else:
+        uri = os.environ["MONGO_URI"]
+        name = "tw_cutscene_test_" + uuid4().hex
+        with MongoClient(uri, serverSelectionTimeoutMS=5000) as client:
+            client.admin.command("ping")
+            assert name not in client.list_database_names()
+            try:
+                serve(scenario, "1.2.0", mongo=(uri, name))
+                # Verify the browser route actually persisted both final versions here.
+                assert (
+                    client[name].saves.count_documents(
+                        {"script_id": "lighthouse", "version": 28}
+                    )
+                    == 2
+                )
+            finally:
+                client.drop_database(name)

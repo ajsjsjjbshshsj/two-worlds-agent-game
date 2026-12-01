@@ -5,6 +5,7 @@ Set CHROMIUM_PATH to use a system Chromium instead of Playwright's installation.
 """
 
 from contextlib import contextmanager
+import json
 import os
 import re
 from pathlib import Path
@@ -16,6 +17,7 @@ from time import monotonic
 import httpx
 from playwright.sync_api import expect, sync_playwright
 
+from tests.browser_media_sample import MediaSample, PROFILES
 from tests.contracts.support import Platform
 from tests.identity_support import ORIGIN, unique_email
 from tests.restart_support import config, register, server, until
@@ -35,7 +37,7 @@ def main():
     )
 
 
-def serve(scenario, version, *, story="lighthouse"):
+def serve(scenario, version, *, story="lighthouse", mongo=None):
     frontend = Path(__file__).resolve().parents[2] / "frontend"
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -45,7 +47,8 @@ def serve(scenario, version, *, story="lighthouse"):
         root = Path(directory)
         env, api = config(
             root,
-            "sqlite",
+            "mongo" if mongo else "sqlite",
+            mongo,
             origin=f"{ORIGIN},{ui}",
             signal_content=story == "lighthouse" and version == "1.1.0",
             tide_content=story == "lighthouse" and version == "1.2.0",
@@ -107,9 +110,38 @@ def game_pages(
             else [],
         )
         pages = []
+        samples = []
+        unsafe_messages = []
+        declaration = (
+            Path(__file__).resolve().parents[1]
+            / "src/twoworlds/content/scripts"
+            / story
+            / f"{version}.json"
+        )
+        content = json.loads(declaration.read_text("utf-8"))
+        private_text = [clue["text"] for clue in content["clues"]]
+        private_text.extend(
+            asset["transcript"] for asset in content["media"] if asset.get("transcript")
+        )
+
+        def audit_console(event):
+            # Inspect application console calls, excluding browser-generated network diagnostics.
+            # Keep only a count marker, never log arguments or resource URLs.
+            arguments = json.dumps(event["args"], ensure_ascii=False)
+            if ("/api/saves/" in arguments and "/media/" in arguments) or any(
+                value in arguments for value in private_text
+            ):
+                unsafe_messages.append(True)
+
+        output = os.environ.get("TW_MEDIA_SAMPLE_FILE")
+        profile = os.environ.get("TW_MEDIA_PROFILE", "pc-standard")
         for index, actor in enumerate((a, b)):
             viewport = {"width": 390, "height": 844} if mobile and index == 0 else None
-            context = browser.new_context(viewport=viewport)
+            dpr = 1
+            if output:
+                width, height, dpr = PROFILES[profile]
+                viewport = {"width": width, "height": height}
+            context = browser.new_context(viewport=viewport, device_scale_factor=dpr)
             context.add_cookies(
                 [
                     {
@@ -121,6 +153,11 @@ def game_pages(
                 ]
             )
             page = context.new_page()
+            console = context.new_cdp_session(page)
+            console.on("Runtime.consoleAPICalled", audit_console)
+            console.send("Runtime.enable")
+            if output:
+                samples.append(MediaSample(page))
             if init_script:
                 page.add_init_script(init_script)
             page.goto(f"{ui}/saves/{save['id']}" + ("?preview=3d" if preview else ""))
@@ -130,6 +167,11 @@ def game_pages(
 
         try:
             yield pages, lambda version: both_see(pages, version)
+            assert not unsafe_messages, (
+                "Private media or clue found in an application log"
+            )
+            for sample, role in zip(samples, ("a", "b")):
+                sample.write(output, story, profile, role, browser.version)
         finally:
             browser.close()
 

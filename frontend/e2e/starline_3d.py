@@ -106,17 +106,30 @@ def run():
             )
             foreign = "power_panel" if role == "a" else "echo_gate"
             expect(page.locator(f".stage [data-device='{foreign}']")).to_have_count(0)
-            for label, width, height in (
-                ("desktop", 1280, 800),
-                ("portrait", 390, 844),
-            ):
+            full_matrix = os.environ.get("STARLINE_FULL_MATRIX") == "1"
+            tiers = {
+                "a": ("pc-high", "mobile-low"),
+                "b": ("pc-standard", "mobile-standard"),
+            }[role]
+            if full_matrix:
+                tiers = ("pc-high", "pc-standard", "mobile-standard", "mobile-low")
+            cdp = page.context.new_cdp_session(page)
+            for quality in tiers:
+                mobile = quality.startswith("mobile")
+                label, width, height = (
+                    ("portrait", 390, 844) if mobile else ("desktop", 1280, 800)
+                )
                 page.set_viewport_size({"width": width, "height": height})
-                quality = {
-                    ("a", "desktop"): "pc-high",
-                    ("a", "portrait"): "mobile-low",
-                    ("b", "desktop"): "pc-standard",
-                    ("b", "portrait"): "mobile-standard",
-                }[role, label]
+                if full_matrix:
+                    cdp.send(
+                        "Emulation.setDeviceMetricsOverride",
+                        {
+                            "width": width,
+                            "height": height,
+                            "deviceScaleFactor": 2,
+                            "mobile": mobile,
+                        },
+                    )
                 page.goto(url + f"?preview=3d&quality={quality}")
                 expect(hotspot).to_be_visible()
                 assert hotspot.evaluate(
@@ -131,7 +144,8 @@ def run():
                 page.emulate_media(reduced_motion="no-preference")
                 stage = page.locator(".stage")
                 stage.scroll_into_view_if_needed()
-                stage.screenshot(path=out / f"{role}-{label}.png")
+                tag = f"{role}-{label}-{quality}" if full_matrix else f"{role}-{label}"
+                stage.screenshot(path=out / f"{tag}.png")
                 bounds, mark = stage.bounding_box(), hotspot.bounding_box()
                 assert (
                     bounds
@@ -160,6 +174,7 @@ def run():
                             <= lever[k]
                             <= bounds[k] + bounds[size] - lever[size] + 1
                         )
+                heap_before = cdp.send("Runtime.getHeapUsage")["usedSize"]
                 metrics = canvas.evaluate(
                     """(canvas, seconds) => new Promise(resolve => {
                   const gl=canvas.getContext('webgl2'), times=[], calls=[], refresh=[];
@@ -188,7 +203,10 @@ def run():
                     gl.drawElements=draw;canvas.removeEventListener('webglcontextlost',loss);
                     times.sort((a,b)=>a-b);
                     refresh.sort((a,b)=>a-b);
-                    resolve({frames:calls.length,p95_ms:times[Math.ceil(times.length*.95)-1] ?? null,
+                    const elapsed=t-start;
+                    resolve({frames:calls.length,elapsed_ms:elapsed,mean_fps:calls.length*1000/elapsed,
+                        effective_dpr:canvas.width/canvas.clientWidth,
+                        p95_ms:times[Math.ceil(times.length*.95)-1] ?? null,
                         raf_p95_ms:refresh[Math.ceil(refresh.length*.95)-1] ?? null,
                         peak_draw_calls:peakCalls,peak_triangles:peakTriangles,
                         losses,tiers,final_quality:canvas.dataset.quality});
@@ -208,6 +226,9 @@ def run():
                         browser=browser.version,
                         adapter=adapter,
                         interactive_ms=interactive,
+                        js_heap_delta_bytes=cdp.send("Runtime.getHeapUsage")["usedSize"]
+                        - heap_before,
+                        downgrades=len(metrics["tiers"]) - 1,
                         **metrics,
                     )
                 )

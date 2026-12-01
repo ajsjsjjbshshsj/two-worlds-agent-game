@@ -244,6 +244,16 @@ jobs:
         run: cd backend && uv run --locked python -m playwright install --with-deps chromium
       - name: Build frontend production bundle
         run: cd frontend && npm run build
+      - name: Verify performance asset fingerprints, formats and shell precache
+        if: matrix.storage == 'sqlite'
+        run: |
+          command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          cd backend && uv run --locked python -m tests.performance_asset_audit
+      - name: Inspect real browser Cache Storage with private media requests
+        if: matrix.storage == 'sqlite'
+        env:
+          PWA_BROWSER: chromium
+        run: cd frontend && ../backend/.venv/bin/python e2e/pwa_cache.py
       - name: Dual-browser acceptance (real API, WS and storage)
         run: cd frontend && ../backend/.venv/bin/python e2e/t16_dual_browser.py
       - name: Lighthouse L03/L05 and Starline S02/S03 dual-browser flows
@@ -254,11 +264,10 @@ jobs:
           uv run --locked python -m tests.lighthouse_tide_browser
           uv run --locked python -m tests.starline_echo_browser
           uv run --locked python -m tests.starline_survey_browser
-      - name: Lighthouse L03/L05 dual-perspective cutscenes over SQLite
-        if: matrix.storage == 'sqlite'
+      - name: Lighthouse L03/L05 dual-perspective cutscenes over ${{ matrix.storage }}
         timeout-minutes: 8
         working-directory: backend
-        run: uv run --locked python -m tests.lighthouse_cutscene_browser
+        run: uv run --locked python -m tests.lighthouse_cutscene_browser --storage "${{ matrix.storage }}"
       - name: Starline S02/S03 live 3D over SQLite
         if: matrix.storage == 'sqlite'
         timeout-minutes: 8

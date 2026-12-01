@@ -340,8 +340,13 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
         )
     assert station.evaluate("performance.timeOrigin") == time_origin
     expect(a.get_by_text("施工位置 · bridge_2")).to_be_visible()
+    viewport = station.viewport_size
+    if viewport and viewport["width"] > 390:
+        station.set_viewport_size({"width": 390, "height": 844})
     assert a.bounding_box()["width"] <= 390
     assert a.evaluate("(panel) => panel.scrollWidth <= panel.clientWidth")
+    if viewport and viewport["width"] > 390:
+        station.set_viewport_size(viewport)
     if recovery_db:
         install_with_lost_response(station, train, a, recovery_db)
     elif install:
