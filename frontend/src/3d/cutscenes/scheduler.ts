@@ -185,6 +185,6 @@ export class CutsceneScheduler {
     // Invalidate the handle before abort listeners can report a late result.
     this.current = null
     this.lastResult = { job: current.playback.job, outcome }
-    current.controller.abort()
+    if (outcome !== 'completed') current.controller.abort()
   }
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { CutsceneScheduler, type CutsceneDeclaration } from '../src/3d/cutscenes/scheduler'
 import { parseGame, type GameSnapshot } from '../src/types/game'
 import { game } from './game-fixture'
@@ -127,6 +127,24 @@ describe('snapshot admission', () => {
 describe('queue and lifecycle', () => {
   const declarations = [declaration, { ...declaration, cue_id: 'rail_close' }, declaration]
 
+  it('completes normally without aborting and then starts the next cue', () => {
+    const scheduler = start(declarations)
+    scheduler.update(frame(23, { from_command: true }), 1)
+    const playback = scheduler.startNext()!
+    const onAbort = vi.fn()
+    playback.signal.addEventListener('abort', onAbort)
+
+    expect(scheduler.finish(playback, 'completed')).toBe(true)
+    expect(playback.signal.aborted).toBe(false)
+    expect(onAbort).not.toHaveBeenCalled()
+    expect(scheduler.state.lastResult).toEqual({ job: playback.job, outcome: 'completed' })
+
+    const next = scheduler.startNext()!
+    expect(next.job.cue_id).toBe('rail_wide')
+    expect(scheduler.finish(playback, 'failed')).toBe(false)
+    expect(scheduler.state.active).toBe(next)
+  })
+
   it('sorts by accepted version then cue id and drains after skip and failure', () => {
     const scheduler = start(declarations)
     scheduler.update(frame(23, { from_command: true }), 1)
@@ -138,14 +156,18 @@ describe('queue and lifecycle', () => {
       [24, 'rail_wide'],
     ])
     const first = scheduler.startNext()!
+    const lateResult = vi.fn(() => scheduler.finish(first, 'completed'))
+    first.signal.addEventListener('abort', lateResult)
     expect(scheduler.finish(first, 'skipped')).toBe(true)
     expect(first.signal.aborted).toBe(true)
+    expect(lateResult).toHaveReturnedWith(false)
     expect(scheduler.state.lastResult).toMatchObject({ outcome: 'skipped', job: first.job })
     const second = scheduler.startNext()!
     expect(second.job.cue_id).toBe('rail_wide')
     expect(scheduler.finish(first, 'completed')).toBe(false)
     expect(scheduler.state.active).toBe(second)
     expect(scheduler.finish(second, 'failed')).toBe(true)
+    expect(second.signal.aborted).toBe(true)
     expect(scheduler.state.lastResult?.outcome).toBe('failed')
     const third = scheduler.startNext()!
     expect(third.job.accepted_version).toBe(24)

@@ -41,3 +41,39 @@
 ## 后续边界
 
 当前投影提供结构化公共里程碑与角色授权 cue，足以实现公共事件的角色限定镜头。客户端尚无通用的角色私有演出事件、受保护视频类型或视频字幕时间轴。本轮没有声明实际视频映射，也没有添加服务器字段。T17.3.6.4.2 可接入 Vue 播放器、Game Store 订阅、页面生命周期、跳过、静帧和字幕替代，再做真实浏览器验收。涉及私有事件或私有视频的协议与授权需按实际内容单独核对。
+
+## R1 · 正常结束、实时回执竞争及 CI 调查
+
+### AbortSignal 生命周期
+
+| 结果 | 信号 | 队列行为 |
+| --- | --- | --- |
+| `completed` | 保持未中止 | 结束当前项，下一项可以启动 |
+| `skipped` | 中止 | 清理当前播放，下一项可以启动 |
+| `failed` | 中止 | 终止当前项尚未完成的异步工作，下一项可以启动 |
+| `cancelled` | 中止 | 换档、换场、后台或离页清理旧作用域的工作 |
+
+`endCurrent` 先使播放句柄失效并记录结果，再按结果决定是否中止。中止监听器即使同步提交旧结果也会被拒绝。正常结束由播放器执行自然结束清理。场景或页面切换后，旧结果也随作用域清理。回归先在 `0ad3566` 复现正常完成后 `signal.aborted === true`，加上条件中止后通过。
+
+### WebSocket 先到
+
+Store 与调度器联合测试使用实际投影结构。以第 22 版为基线，先从 WebSocket 接收含 `rail_installed` 公共里程碑的连续第 23 版。A 的晚到首次成功回执或 `duplicate=true` 回执只确认原操作。同版 HTTP 读档和恢复快照也无法再次入队。B 使用独立的角色投影，验证仅匹配 B 的 cue，投影不含 A 的导轨音频。测试沿用 Starline 1.2.0 声明的 cue，未扩展事件协议。现有 Store 可表达已确认来源，WebSocket 快照没有单次命令发起者身份，调度器据此按个人授权处理。
+
+### 原 CI 失败与对照
+
+[原失败任务](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/46574388855/job/142393121763) 的原 2D 星轨步骤通过，实时 3D 步骤在 `cue(page, "survey-verified")` 等待 30 秒后超时。到达该行前，脚本已经检查两端到达第 14 版且画面阶段为 `verified`。原日志没有记录失败角色、两端演出次数、首个接受快照的来源或浏览器错误，因此无法从该次运行确认缺失演出标记的具体原因。现有 HTTP 补读先于 WebSocket 时会以恢复模式应用同版快照，且后台和低画质静态档可以抑制演出。两者都是候选路径，日志不足以判定是哪条。
+
+基线与原 PR 的浏览器脚本 Git blob 同为 `2ff1b485f64f2abed5fa1e9ed832859532e8ff8f`。Game View、StationPreview、既有实时 3D、Store、同步服务和 CI 配置差异为空，新增预渲染调度器当前未被运行入口导入。[合并基线 CI](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/46572521048) 的同一步骤通过。现有证据将失败定位到既有实时 3D 验收路径，未显示预渲染调度器回归，历史失败的精确成因仍未验证。
+
+本机对照使用 Windows Chrome 158.0.8127.38、真实 SQLite 和两个浏览器上下文。干净独立基线工作树 `25ec780` 与 PR 修订均从 `backend` 执行 `uv run --locked python -m tests.starline_survey_browser --3d`。命令和断言保持原样。
+
+| 验证 | 实测结果 |
+| --- | --- |
+| 干净基线 `25ec780` | 1/1 通过。两端完成 S03 复核、恢复到第 23 版，安装演出计数 A/B 为 `[1, 1]` |
+| PR #75 R1 修复 | 连续 2/2 通过。两轮均通过 `survey-verified`，两端最终第 23 版，安装演出均为 `[1, 1]` |
+| `npm run test:unit -- tests/cutscene-scheduler.spec.ts tests/game-websocket.spec.ts` | 69 项通过，其中调度器 26 项 |
+| `npm run test:unit` | 32 个文件、559 项通过 |
+| `npm run typecheck`、`npm run build`、`npm run format:check` | 均通过 |
+| `git diff --check` | 通过 |
+
+本机未复现原 Ubuntu CI 超时，不能确认该次运行的浏览器状态或实际传输顺序。预渲染调度器尚无播放器接入，Ubuntu 运行时数据与浏览器端点到点演出仍以各自 CI 和后续环节为准。
