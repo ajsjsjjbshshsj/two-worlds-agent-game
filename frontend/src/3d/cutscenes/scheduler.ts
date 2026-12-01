@@ -2,16 +2,31 @@ import type { GameSnapshot } from '../../types/game'
 
 type Milestone = GameSnapshot['public']['recap']['milestones'][number]
 
-export interface CutsceneDeclaration {
+interface CutsceneScope {
   readonly script_id: string
   readonly script_version: string
   readonly role: GameSnapshot['role']
   readonly scene_id: string
   readonly cue_id: string
-  readonly milestone: Readonly<Pick<Milestone, 'kind' | 'subject_id'>>
+  readonly shot_id?: string
 }
 
-export interface CutsceneJob extends Omit<CutsceneDeclaration, 'milestone'> {
+type Token = string | true
+interface Transition {
+  readonly read: (snapshot: GameSnapshot) => Token | undefined
+  readonly accepts?: (before: Token | undefined, next: Token) => boolean
+}
+
+export type CutsceneDeclaration = CutsceneScope &
+  (
+    | {
+        readonly milestone: Readonly<Pick<Milestone, 'kind' | 'subject_id'>>
+        readonly transition?: never
+      }
+    | { readonly transition: Transition; readonly milestone?: never; readonly shot_id: string }
+  )
+
+export interface CutsceneJob extends CutsceneScope {
   readonly save_id: string
   readonly accepted_version: number
   readonly key: string
@@ -33,6 +48,7 @@ interface Baseline {
   scope: string
   version: number
   scene: string
+  transitions: ReadonlyMap<string, Token>
 }
 
 // The owner supplies the current Game Store projection and session generation.
@@ -45,15 +61,17 @@ export class CutsceneScheduler {
   private blockers = new Set<Blocker>()
   private seen = new Set<string>()
   private queued: CutsceneJob[] = []
+  private readonly tokens = new WeakMap<CutsceneJob, Token>()
   private current: { playback: CutscenePlayback; controller: AbortController } | null = null
   private lastResult: CutsceneResult | null = null
   private readonly declarations: readonly CutsceneDeclaration[]
 
   constructor(declarations: readonly CutsceneDeclaration[]) {
-    this.declarations = declarations.map((entry) => ({
-      ...entry,
-      milestone: { ...entry.milestone },
-    }))
+    this.declarations = declarations.map((entry) =>
+      entry.transition
+        ? { ...entry, transition: { ...entry.transition } }
+        : { ...entry, milestone: { ...entry.milestone } },
+    )
   }
 
   get state() {
@@ -67,10 +85,26 @@ export class CutsceneScheduler {
   update(snapshot: GameSnapshot, sessionGeneration: number) {
     if (this.disposed || sessionGeneration < this.sessionGeneration) return
     const { id, pair_id, script_id, script_version, role, version, scene_id } = snapshot
+    const authorized = new Set(snapshot.presentation.cues.map((cue) => cue.id))
+    const eligible = this.declarations.filter(
+      (entry) =>
+        entry.script_id === script_id &&
+        entry.script_version === script_version &&
+        entry.role === role &&
+        entry.scene_id === scene_id &&
+        authorized.has(entry.cue_id),
+    )
+    const transitions = new Map<string, Token>()
+    for (const entry of eligible) {
+      if (!entry.transition) continue
+      const token = entry.transition.read(snapshot)
+      if (token !== undefined) transitions.set(entry.shot_id, token)
+    }
     const next = {
       scope: JSON.stringify([id, pair_id, script_id, script_version, role]),
       version,
       scene: scene_id,
+      transitions,
     }
     const old = this.previous
     const blocked = this.blockers.size > 0
@@ -96,45 +130,56 @@ export class CutsceneScheduler {
     if (old.scene !== scene_id) this.lastResult = null
     if (blocked || baselining || !continuous) return
 
-    const authorized = new Set(snapshot.presentation.cues.map((cue) => cue.id))
-    this.queued = this.queued.filter((job) => authorized.has(job.cue_id))
-    if (this.current && !authorized.has(this.current.playback.job.cue_id))
-      this.endCurrent('cancelled')
+    const eligibleNow = (job: CutsceneJob) => {
+      const token = this.tokens.get(job)
+      return (
+        authorized.has(job.cue_id) &&
+        (token === undefined || (job.shot_id && transitions.get(job.shot_id) === token))
+      )
+    }
+    this.queued = this.queued.filter(eligibleNow)
+    if (this.current && !eligibleNow(this.current.playback.job)) this.endCurrent('cancelled')
 
     const milestones = snapshot.public.recap.milestones.filter((event) => event.version === version)
-    const matched = new Set<string>()
-    for (const entry of this.declarations) {
-      if (
-        entry.script_id === script_id &&
-        entry.script_version === script_version &&
-        entry.role === role &&
-        entry.scene_id === scene_id &&
-        authorized.has(entry.cue_id) &&
+    const matched = new Map<string, { entry: CutsceneDeclaration; token?: Token }>()
+    for (const entry of eligible) {
+      const shot = entry.shot_id ?? entry.cue_id
+      if (entry.transition) {
+        const before = old.transitions.get(shot)
+        const token = transitions.get(shot)
+        if (
+          token !== undefined &&
+          before !== token &&
+          (entry.transition.accepts?.(before, token) ?? true)
+        )
+          matched.set(shot, { entry, token })
+      } else if (
         milestones.some(
           (event) =>
             event.kind === entry.milestone.kind && event.subject_id === entry.milestone.subject_id,
         )
       )
-        matched.add(entry.cue_id)
+        matched.set(shot, { entry })
     }
-    // Versions advance monotonically. Cue identifiers give a locale-independent
-    // order within a version, regardless of declaration or projection order.
-    for (const cue_id of [...matched].sort()) {
-      const key = JSON.stringify([id, script_id, script_version, role, version, cue_id])
+    // Versions advance monotonically. Shot IDs order entries within a version.
+    for (const shot of [...matched.keys()].sort()) {
+      const { entry, token } = matched.get(shot)!
+      const key = JSON.stringify([id, script_id, script_version, role, version, shot])
       if (this.seen.has(key)) continue
       this.seen.add(key)
-      this.queued.push(
-        Object.freeze({
-          key,
-          save_id: id,
-          script_id,
-          script_version,
-          role,
-          scene_id,
-          accepted_version: version,
-          cue_id,
-        }),
-      )
+      const job = Object.freeze({
+        key,
+        save_id: id,
+        script_id,
+        script_version,
+        role,
+        scene_id,
+        accepted_version: version,
+        cue_id: entry.cue_id,
+        ...(entry.shot_id ? { shot_id: entry.shot_id } : {}),
+      })
+      if (token !== undefined) this.tokens.set(job, token)
+      this.queued.push(job)
     }
   }
 
