@@ -96,7 +96,7 @@ def play_live(root, api, ui, *, lose_install_response=False):
         )
 
 
-def exercise_survey(pages, both_see, *, live=False, recovery_db=None):
+def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=None):
     station, train = pages
     a = station.get_by_role("region", name="断轨定位")
     b = train.get_by_role("region", name="断轨定位")
@@ -344,6 +344,8 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None):
     assert a.evaluate("(panel) => panel.scrollWidth <= panel.clientWidth")
     if recovery_db:
         install_with_lost_response(station, train, a, recovery_db)
+    elif install:
+        install(lambda: press(a, "安装已发布导轨"))
     else:
         press(a, "安装已发布导轨")
     see(23)
