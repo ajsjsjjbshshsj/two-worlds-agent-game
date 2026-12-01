@@ -10,6 +10,7 @@ import SignalPanel from '../components/game/SignalPanel.vue'
 import TidePanel from '../components/game/TidePanel.vue'
 import StarlineEchoPanel from '../components/game/StarlineEchoPanel.vue'
 import StarlineSurveyPanel from '../components/game/StarlineSurveyPanel.vue'
+import GameCutscenes from '../3d/cutscenes/GameCutscenes.vue'
 import { useGameStore } from '../stores/game'
 import { useIdentityStore } from '../stores/identity'
 const StationPreview =
@@ -120,6 +121,13 @@ function discardOriginal() {
         清除本机待确认记录
       </button>
     </section>
+    <GameCutscenes
+      :snapshot="
+        identity.authenticated && game.snapshot?.id === route.params.saveId ? game.snapshot : null
+      "
+      :session-generation="identity.sessionGeneration"
+      :ready="!offline && (game.realtime === 'live' || (game.realtime === 'http' && game.canAct))"
+      @session-expired="identity.expireSession" />
     <template v-if="game.snapshot"
       ><section data-test="save-entry">
         <p>
