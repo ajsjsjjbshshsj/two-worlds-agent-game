@@ -1,5 +1,6 @@
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { CutsceneScheduler, type CutsceneDeclaration } from '../src/3d/cutscenes/scheduler'
 import { registerPrivateSessionGuard } from '../src/services/session-sync'
 import { pendingScope, readPending, savePending } from '../src/services/pending'
 import { useGameStore } from '../src/stores/game'
@@ -52,13 +53,166 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-async function open() {
-  const fetch = vi.fn().mockResolvedValueOnce(json(game()))
+async function open(initial: unknown = game()) {
+  const fetch = vi.fn().mockResolvedValueOnce(json(initial))
   vi.stubGlobal('fetch', fetch)
   const store = useGameStore()
   await store.open('save_one')
   return { store, socket: TestSocket.instances[0]!, fetch }
 }
+
+const railMilestone = { kind: 'rail_installed', subject_id: 'rail_installed' }
+const roleCutscenes = (
+  [
+    { role: 'a', cue_id: 'boarding_a_rail_connection' },
+    { role: 'b', cue_id: 'boarding_b_station_ambience' },
+  ] as const
+).map(
+  (view): CutsceneDeclaration => ({
+    ...view,
+    script_id: 'starline',
+    script_version: '1.2.0',
+    scene_id: 'boarding',
+    milestone: railMilestone,
+  }),
+)
+
+function railSnapshots(role: 'a' | 'b') {
+  const source = game()
+  const initial = {
+    ...source,
+    role,
+    script_id: 'starline',
+    script_version: '1.2.0',
+    scene_id: 'survey',
+    version: 22,
+    available_actions: [],
+    personal: {
+      ...source.personal,
+      devices: {},
+      ...(role === 'a'
+        ? {
+            starline_survey: {
+              phase: 'published',
+              role: 'a',
+              commands: ['install_rail'],
+              ready: true,
+              reference_set: true,
+              near_done: true,
+              far_done: true,
+              segment: 'bridge_2',
+              maintenance_map: null,
+              selected_marker: null,
+              markers: [],
+            },
+          }
+        : {}),
+    },
+  }
+  const installed = {
+    ...initial,
+    scene_id: 'boarding',
+    version: 23,
+    personal: { ...source.personal, devices: {} },
+    public: {
+      ...source.public,
+      recap: {
+        ...source.public.recap,
+        milestones: [{ version: 23, ordinal: 1, ...railMilestone, text: '站台导轨已安装。' }],
+      },
+    },
+    presentation: {
+      ...source.presentation,
+      cues: [
+        {
+          id: roleCutscenes.find((entry) => entry.role === role)!.cue_id,
+          alt_text: '当前角色的场景提示',
+          assets: [
+            {
+              asset_id: role === 'a' ? 'rail_connection' : 'station_ambience',
+              kind: role === 'a' ? 'sfx' : 'ambience',
+              alt_text: '当前角色的音频',
+              transcript: null,
+            },
+          ],
+        },
+      ],
+    },
+  }
+  return { initial, installed }
+}
+
+it.each([false, true])(
+  'queues the initiator cutscene on WebSocket first and ignores the matching HTTP receipt (duplicate=%s)',
+  async (duplicate) => {
+    const { initial, installed } = railSnapshots('a')
+    const { store, socket, fetch } = await open(initial)
+    const scheduler = new CutsceneScheduler(roleCutscenes)
+    const generation = useIdentityStore().sessionGeneration
+    socket.snapshot(initial)
+    scheduler.update(store.snapshot!, generation)
+    expect(scheduler.startNext()).toBeNull()
+    const receipt = deferred<Response>()
+    fetch.mockReturnValueOnce(receipt.promise)
+    const sending = store.submitSurvey('install_rail')
+    await vi.waitFor(() => expect(store.pendingState).toBe('sending'))
+    const requestId = store.pending!.request_id
+    socket.snapshot(installed)
+    expect(store.snapshot).toMatchObject({ version: 23, from_realtime: true })
+    expect(store.snapshot).not.toHaveProperty('from_command')
+    scheduler.update(store.snapshot!, generation)
+    const playback = scheduler.startNext()!
+    expect(playback.job).toMatchObject({
+      accepted_version: 23,
+      cue_id: 'boarding_a_rail_connection',
+    })
+    expect(scheduler.finish(playback, 'completed')).toBe(true)
+    receipt.resolve(
+      json({
+        receipt: { request_id: requestId, status: 'accepted', accepted_version: 23, duplicate },
+        save: installed,
+      }),
+    )
+    await sending
+    expect(store.pendingState).toBe('accepted')
+    expect(store.snapshot).not.toHaveProperty('from_command')
+    scheduler.update(store.snapshot!, generation)
+    fetch.mockResolvedValueOnce(json(installed))
+    await store.load('save_one')
+    scheduler.update(store.snapshot!, generation)
+    scheduler.update({ ...store.snapshot!, restored: true }, generation)
+    expect(scheduler.startNext()).toBeNull()
+    expect(scheduler.state.lastResult?.job).toBe(playback.job)
+  },
+)
+
+it('independently uses role B projection without scheduling or exposing role A media', async () => {
+  useIdentityStore().account = other.account
+  const { initial, installed } = railSnapshots('b')
+  const { store, socket } = await open(initial)
+  const scheduler = new CutsceneScheduler(roleCutscenes.filter((entry) => entry.role === 'b'))
+  const generation = useIdentityStore().sessionGeneration
+  socket.snapshot(initial)
+  scheduler.update(store.snapshot!, generation)
+  socket.snapshot(installed)
+  expect(store.snapshot).toMatchObject({ version: 23, role: 'b', from_realtime: true })
+  scheduler.update(store.snapshot!, generation)
+  expect(store.snapshot?.presentation.cues.map((cue) => cue.id)).toEqual([
+    'boarding_b_station_ambience',
+  ])
+  expect(JSON.stringify(store.snapshot?.presentation)).not.toContain('rail_connection')
+  expect(scheduler.state.queued).toHaveLength(1)
+  const playback = scheduler.startNext()!
+  expect(playback.job).toMatchObject({
+    accepted_version: 23,
+    role: 'b',
+    cue_id: 'boarding_b_station_ambience',
+  })
+  expect(scheduler.finish(playback, 'completed')).toBe(true)
+  socket.snapshot(installed)
+  scheduler.update(store.snapshot!, generation)
+  expect(scheduler.startNext()).toBeNull()
+})
 
 it('uses the configured origin, sends only a matching heartbeat reply and accepts a valid snapshot', async () => {
   vi.stubEnv('VITE_API_BASE_URL', 'https://api.twoworlds.test')
