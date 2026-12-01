@@ -1,5 +1,6 @@
 import { BufferGeometry, Group, Mesh, MeshBasicMaterial, Vector3 } from 'three'
-import { expect, it } from 'vitest'
+import { createPinia, disposePinia, setActivePinia } from 'pinia'
+import { expect, it, vi } from 'vitest'
 import { createStarlineEffects } from '../src/3d/scenes/starline-effects'
 import {
   starlineCue,
@@ -7,6 +8,9 @@ import {
   type StarlineLiveView,
 } from '../src/3d/scenes/starline-live'
 import { parseGame, type GameSnapshot } from '../src/types/game'
+import { useGameStore } from '../src/stores/game'
+import { useIdentityStore } from '../src/stores/identity'
+import { json, me } from './fixtures'
 import { game } from './game-fixture'
 
 const before: StarlineLiveView = {
@@ -115,6 +119,126 @@ it('plays only new consecutive confirmed changes in the current save and scene',
   expect(
     starlineCue(published, { ...published, scene: 'boarding', version: 8, phase: 'installed' }),
   ).toBe('installed')
+})
+
+it.each(['first', 'duplicate', 'retry-first', 'retry-duplicate'] as const)(
+  'renders the installed rail state without replaying a %s receipt',
+  async (delivery) => {
+    const initial = {
+      ...game(),
+      script_id: 'starline',
+      script_version: '1.2.0',
+      scene_id: 'survey',
+      version: 22,
+      personal: {
+        ...game().personal,
+        starline_echo: {
+          role: 'a',
+          position: 'damped',
+          verified: true,
+          commands: [],
+          options: [],
+          maintenance_hint: null,
+        },
+        starline_survey: {
+          role: 'a',
+          phase: 'published',
+          commands: ['install_rail'],
+          ready: true,
+          reference_set: true,
+          near_done: true,
+          far_done: true,
+          segment: 'bridge_2',
+          maintenance_map: null,
+          selected_marker: null,
+          markers: [],
+        },
+      },
+    }
+    const installed = {
+      ...initial,
+      version: 23,
+      scene_id: 'boarding',
+      personal: {
+        ...initial.personal,
+        starline_survey: { ...initial.personal.starline_survey, phase: 'installed', commands: [] },
+      },
+    }
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const identity = useIdentityStore()
+    identity.account = me.account
+    identity.initialized = true
+    const store = useGameStore()
+    const fetch = vi.fn().mockResolvedValueOnce(json(initial))
+    if (delivery.startsWith('retry-')) fetch.mockRejectedValueOnce(new Error('response lost'))
+    fetch.mockImplementationOnce(async (_url, options) =>
+      json({
+        receipt: {
+          request_id: JSON.parse(options.body).request_id,
+          status: 'accepted',
+          duplicate: delivery.endsWith('duplicate'),
+          accepted_version: 23,
+        },
+        save: installed,
+      }),
+    )
+    vi.stubGlobal('fetch', fetch)
+    try {
+      await store.load('save_one')
+      const scene = new Group()
+      const rail = new Mesh(new BufferGeometry(), new MeshBasicMaterial())
+      const effects = createStarlineEffects(scene, new Vector3(), rail, true)
+      const marker = scene.getObjectByName('published-construction-marker')!
+      effects.update(starlineLiveView(store.snapshot!), false, 0)
+      expect(marker.visible).toBe(true)
+      await store.submitSurvey('install_rail')
+      if (delivery.startsWith('retry-')) {
+        expect(store.pendingState).toBe('unknown')
+        await store.retry()
+        expect(fetch.mock.calls[1]![1].body).toBe(fetch.mock.calls[2]![1].body)
+      }
+      expect(store.pendingState).toBe('accepted')
+      expect(store.snapshot).toMatchObject({ scene_id: 'boarding', version: 23 })
+      const view = starlineLiveView(store.snapshot!)!
+      expect(view.phase).toBe('installed')
+      expect(view.fresh).toBe(delivery === 'first')
+      effects.update(view, true, 10)
+      expect(effects.frame(10, true)).toBe(delivery === 'first' ? 'installed' : undefined)
+      expect(marker.visible).toBe(false)
+      expect(effects.frame(1000, true)).toBeUndefined()
+      effects.update(view, true, 1010)
+      expect(effects.frame(1010, true)).toBeUndefined()
+    } finally {
+      disposePinia(pinia)
+      vi.unstubAllGlobals()
+    }
+  },
+)
+
+it('only builds private transition cues from the matching role projection', () => {
+  const driver: StarlineLiveView = {
+    ...before,
+    scope: 'driver',
+    local: { role: 'b', shape: 'unreadable', samples: null, near: false, far: false },
+  }
+  expect(
+    starlineCue(before, {
+      ...before,
+      version: 7,
+      fresh: true,
+      local: { role: 'a', baffle: 'damped', marker: null },
+    }),
+  ).toBe('baffle')
+  const sampled: StarlineLiveView = {
+    ...driver,
+    version: 7,
+    fresh: true,
+    local: { role: 'b', shape: 'track_peak', samples: [2], near: true, far: false },
+  }
+  expect(starlineCue(driver, sampled)).toBe('near')
+  expect(starlineCue(before, sampled)).toBeUndefined()
+  expect(starlineCue(driver, { ...after, echoVerified: false })).toBeUndefined()
 })
 
 it('maintains static final frames, consumes duplicates and cancels effects on restore', () => {

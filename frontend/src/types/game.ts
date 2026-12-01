@@ -165,9 +165,9 @@ export interface GameSnapshot extends SaveEntry {
   audio_events?: OperationAudioEvent[]
   // Set by the store after accepting a socket snapshot, never read from the wire.
   from_realtime?: true
-  // Local metadata added after a command response passes store validation.
+  // Set by the store for the first acceptance of a consecutive command version.
   from_command?: true
-  // The first verified frame after a gap restores the static scene.
+  // A recovered state restores the scene without replaying transitions.
   restored?: true
   public: {
     clues: { id: string; text: string }[]

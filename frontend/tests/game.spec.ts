@@ -41,6 +41,9 @@ it('explicitly retries the same unknown request UUID and parameters', async () =
   expect(fetch.mock.calls[0]![1].body).toBe(fetch.mock.calls[1]![1].body)
   expect(s.pending).toBeNull()
   expect(s.snapshot?.version).toBe(8)
+  expect(s.snapshot).toHaveProperty('restored', true)
+  expect(s.snapshot).not.toHaveProperty('from_command')
+  expect(s.snapshot).not.toHaveProperty('audio_events')
 })
 afterEach(() => vi.unstubAllGlobals())
 it('parses only personal projection and typed controls, not complete state', () => {
@@ -118,6 +121,8 @@ it('sends UUID and confirmed version; no optimistic mutation before receipt', as
   await pending
   expect(s.snapshot?.version).toBe(8)
   expect(s.snapshot?.personal.devices.emitter?.angle).toBe(90)
+  expect(s.snapshot).toHaveProperty('from_command', true)
+  expect(s.snapshot).not.toHaveProperty('restored')
 })
 it('conflict preserves confirmed snapshot and explicit reload recovers', async () => {
   const s = await setup()

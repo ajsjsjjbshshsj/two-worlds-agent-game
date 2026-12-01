@@ -60,7 +60,8 @@ export class AudioManager {
       this.saveId = snapshot.id
     }
     if (snapshot.version < this.version) return
-    const next = [...audioCues(snapshot), ...operationAudioCues(snapshot)]
+    const operations = operationAudioCues(snapshot)
+    const next = [...audioCues(snapshot), ...operations]
     const sceneChanged = this.scene !== snapshot.scene_id
     this.version = snapshot.version
     this.scene = snapshot.scene_id
@@ -87,7 +88,11 @@ export class AudioManager {
       if (!this.state.enabled || this.state.paused || this.preferences.muted) continue
       if (
         cue.channel === 'ambient' ||
-        (!snapshot.from_realtime && !snapshot.restored && !initial && fresh && !cue.operation)
+        (!snapshot.restored &&
+          !initial &&
+          fresh &&
+          !cue.operation &&
+          (!snapshot.from_realtime || operations.includes(cue)))
       )
         void this.start(cue)
     }

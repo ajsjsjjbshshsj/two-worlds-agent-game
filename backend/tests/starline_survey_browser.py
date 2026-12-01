@@ -2,11 +2,13 @@
 
 import re
 import sys
+from urllib.parse import urlparse
 
 from playwright.sync_api import expect
 
 from tests.lighthouse_signal_browser import disconnect, game_pages, serve
 from tests.lighthouse_tide_browser import choose
+from twoworlds.storage.sqlite import SQLiteRepository
 
 
 def play(root, api, ui):
@@ -17,7 +19,7 @@ def play(root, api, ui):
         exercise_survey(pages, both_see)
 
 
-def play_live(root, api, ui):
+def play_live(root, api, ui, *, lose_install_response=False):
     observe = """(() => {
         window.starlineCues = [];
         window.starlineSockets = [];
@@ -30,7 +32,16 @@ def play_live(root, api, ui):
         window.WebSocket = new Proxy(window.WebSocket, {
             construct(target, args) {
                 const socket = new target(...args);
-                if (socket.url.includes('/api/ws/saves/')) window.starlineSockets.push(socket);
+                if (socket.url.includes('/api/ws/saves/')) {
+                    window.starlineSockets.push(socket);
+                    socket.addEventListener('message', event => {
+                        if (window.starlineHeldVersion === undefined) return;
+                        const message = JSON.parse(event.data);
+                        if (message.type === 'snapshot' &&
+                            message.save.version >= window.starlineHeldVersion)
+                            event.stopImmediatePropagation();
+                    });
+                }
                 return socket;
             }
         });
@@ -61,10 +72,15 @@ def play_live(root, api, ui):
                 "() => window.starlineSockets.some(s => s.readyState === WebSocket.OPEN)",
                 polling=100,
             )
-        exercise_survey(pages, both_see, live=True)
+        exercise_survey(
+            pages,
+            both_see,
+            live=True,
+            recovery_db=root / "recovery.sqlite" if lose_install_response else None,
+        )
 
 
-def exercise_survey(pages, both_see, *, live=False):
+def exercise_survey(pages, both_see, *, live=False, recovery_db=None):
     station, train = pages
     a = station.get_by_role("region", name="断轨定位")
     b = train.get_by_role("region", name="断轨定位")
@@ -310,7 +326,10 @@ def exercise_survey(pages, both_see, *, live=False):
     expect(a.get_by_text("施工位置 · bridge_2")).to_be_visible()
     assert a.bounding_box()["width"] <= 390
     assert a.evaluate("(panel) => panel.scrollWidth <= panel.clientWidth")
-    press(a, "安装已发布导轨")
+    if recovery_db:
+        install_with_lost_response(station, train, a, recovery_db)
+    else:
+        press(a, "安装已发布导轨")
     see(23)
     if live:
         phase("installed")
@@ -327,6 +346,8 @@ def exercise_survey(pages, both_see, *, live=False):
             for page in pages
         ]
         assert all(count <= 1 for count in installed_cues)
+        if recovery_db:
+            assert installed_cues[0] == 0, "retry played a historical installation"
         print(f"Starline installed: A/B animation counts {installed_cues}", flush=True)
     for page, panel in ((station, a), (train, b)):
         expect(panel.get_by_text("导轨已安装，回声闸已锁定。")).to_be_visible()
@@ -338,6 +359,7 @@ def exercise_survey(pages, both_see, *, live=False):
         phase("installed")
         for page, canvas in zip(pages, canvases, strict=True):
             expect(canvas).not_to_have_attribute("data-cue", re.compile(".+"))
+            assert "installed" not in page.evaluate("window.starlineCues")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         print(
             "Starline live WebGL2 through version 23: "
@@ -349,5 +371,83 @@ def exercise_survey(pages, both_see, *, live=False):
     )
 
 
+def install_with_lost_response(station, train, panel, database):
+    """Let SQLite commit before dropping A's first command response."""
+    save_id = urlparse(station.url).path.rsplit("/", 1)[1]
+    read_url = "**/api/saves/" + save_id
+    command_url = read_url + "/commands"
+    requests = []
+    receipts = []
+    station.evaluate("window.starlineHeldVersion = 23")
+
+    def hold_reads(route):
+        route.abort("failed")
+
+    def submit(route):
+        if route.request.method != "POST":
+            route.continue_()
+            return
+        requests.append(route.request.post_data_json)
+        response = route.fetch(timeout=15000)
+        assert response.ok
+        payload = response.json()
+        receipts.append(payload["receipt"])
+        assert payload["save"]["version"] == 23
+        if len(requests) == 1:
+            route.abort("failed")
+        else:
+            assert not payload.get("audio_events")
+            route.fulfill(response=response)
+
+    station.route(read_url, hold_reads)
+    station.route(command_url, submit)
+    try:
+        panel.get_by_role("button", name="安装已发布导轨", exact=True).click()
+        retry = station.get_by_role("button", name="手动确认原请求（相同 UUID 与参数）")
+        expect(retry).to_be_enabled(timeout=20_000)
+        expect(train.locator(".station-status")).to_have_attribute(
+            "data-survey-phase", "installed", timeout=20_000
+        )
+        expect(station.locator(".station-status")).to_have_attribute(
+            "data-survey-phase", "published"
+        )
+        assert len(receipts) == 1 and receipts[0]["duplicate"] is False
+        retry.click()
+        expect(station.get_by_text("服务器已确认原操作。")).to_be_visible(
+            timeout=20_000
+        )
+        assert len(receipts) == 2 and receipts[1]["duplicate"] is True
+        assert requests[0] == requests[1]
+        for receipt in receipts:
+            assert receipt["accepted_version"] == 23
+            assert receipt["request_id"] == requests[0]["request_id"]
+        repo = SQLiteRepository(database)
+        try:
+            save = repo.get_save(save_id)
+            assert save is not None and save.version == 23
+            matching = [
+                receipt
+                for receipt in save.receipts
+                if str(receipt.request_id) == requests[0]["request_id"]
+            ]
+            assert len(matching) == 1 and matching[0].accepted_version == 23
+        finally:
+            repo.close()
+    finally:
+        station.unroute(read_url, hold_reads)
+        station.unroute(command_url, submit)
+        station.evaluate("delete window.starlineHeldVersion")
+    print(
+        "Starline lost install response: original UUID, duplicate receipt, one SQLite commit"
+    )
+
+
 if __name__ == "__main__":
-    serve(play_live if "--3d" in sys.argv else play, "1.2.0", story="starline")
+    if "--lost-install-response" in sys.argv:
+        serve(
+            lambda root, api, ui: play_live(root, api, ui, lose_install_response=True),
+            "1.2.0",
+            story="starline",
+        )
+    else:
+        serve(play_live if "--3d" in sys.argv else play, "1.2.0", story="starline")

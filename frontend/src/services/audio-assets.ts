@@ -32,6 +32,7 @@ export function audioCues(snapshot: GameSnapshot): AudioCue[] {
 export function operationAudioCues(snapshot: GameSnapshot): AudioCue[] {
   const authorized = audioCues(snapshot)
   return (snapshot.audio_events ?? []).flatMap((event) => {
+    if (event.accepted_version !== snapshot.version) return []
     const cue = authorized.find(
       (c) => c.operation && c.cue_id === event.cue_id && c.asset_id === event.asset_id,
     )

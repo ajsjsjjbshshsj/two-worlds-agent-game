@@ -1,12 +1,17 @@
 import { createHttpClient } from './http'
 import { identifier, invalidResponse, list } from '../types/resources'
-import { object, parseGame } from '../types/game'
+import { object, parseGame, type GameSnapshot } from '../types/game'
 import { isRequestId } from './pending'
 export interface Command {
   request_id: string
   expected_version: number
   kind: string
   args: Record<string, unknown>
+}
+interface CommandSubmissionResult {
+  snapshot: GameSnapshot
+  duplicate: boolean
+  acceptedVersion: number
 }
 const http = createHttpClient()
 export const gameApi = {
@@ -37,7 +42,7 @@ export const gameApi = {
       return invalidResponse()
     return r.accepted_version
   },
-  async submit(id: string, command: Command) {
+  async submit(id: string, command: Command): Promise<CommandSubmissionResult> {
     const r = object(
         await http.request(`/api/saves/${identifier(id)}/commands`, {
           method: 'POST',
@@ -74,6 +79,10 @@ export const gameApi = {
     })
     if (new Set(events.map((e) => `${e.cue_id}:${e.asset_id}`)).size !== events.length)
       return invalidResponse()
-    return events.length ? { ...save, audio_events: events } : save
+    return {
+      snapshot: events.length ? { ...save, audio_events: events } : save,
+      duplicate: receipt.duplicate,
+      acceptedVersion: receipt.accepted_version,
+    }
   },
 }
