@@ -20,7 +20,7 @@ const audioSettings = useAudioStore()
 const video = ref<HTMLVideoElement>()
 const audio = ref<HTMLAudioElement>()
 const position = ref(0)
-const still = ref(props.staticMode)
+const still = ref(props.staticMode || !props.media.video)
 const videoFailed = ref(false)
 const audioFailed = ref(false)
 const audioPlaying = ref(false)
@@ -60,7 +60,13 @@ function reportExpired(error: unknown) {
 
 async function prepareAudio() {
   const asset = props.media.audio
-  if (!asset || resources.signal.aborted || still.value || audioSettings.preferences.muted) return
+  if (
+    !asset ||
+    resources.signal.aborted ||
+    (still.value && !props.media.audioInStill) ||
+    audioSettings.preferences.muted
+  )
+    return
   const controller = new AbortController()
   audioLoad = controller
   try {
@@ -98,6 +104,7 @@ function showStill() {
   releaseVideo?.()
   stopAudio()
   preparePoster()
+  if (props.media.audioInStill) void prepareAudio()
 }
 
 function clearPoster() {
@@ -176,7 +183,7 @@ onMounted(() => {
   if (props.playback.signal.aborted || resources.signal.aborted) return
   props.playback.signal.addEventListener('abort', release, { once: true })
   if (still.value) showStill()
-  else if (video.value) {
+  else if (video.value && props.media.video) {
     releaseVideo = playMedia(
       video.value,
       props.media.video,
@@ -201,19 +208,25 @@ onBeforeUnmount(() => {
     class="cutscene resource-panel"
     aria-label="剧情演出"
     :data-cutscene="playback.job.cue_id"
+    :data-shot="playback.job.shot_id ?? playback.job.cue_id"
   >
-    <h2>导轨接通</h2>
+    <h2>{{ media.title }}</h2>
     <video
       v-if="!still"
       ref="video"
       preload="none"
       muted
       playsinline
-      aria-label="轨道接合示意"
+      :aria-label="media.title"
       @timeupdate="updateCaption"
       @seeking="updateCaption"
     />
-    <img v-else :src="posterUrl || media.still" alt="导轨接通的静态画面" @error="clearPoster" />
+    <img
+      v-else
+      :src="posterUrl || media.still"
+      :alt="media.title + '的静态画面'"
+      @error="clearPoster"
+    />
     <audio ref="audio" preload="none" />
     <p
       v-if="audioSettings.subtitles.visible"

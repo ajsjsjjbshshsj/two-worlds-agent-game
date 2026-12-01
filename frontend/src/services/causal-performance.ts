@@ -1,5 +1,16 @@
 import type { GameSnapshot } from '../types/game'
 
+function movedToLighthousePlayer(snapshot: GameSnapshot, id: PerformanceId) {
+  if (snapshot.script_id !== 'lighthouse' || snapshot.script_version !== '1.2.0') return false
+  const cue =
+    id === 'beam-focus' && snapshot.role === 'b'
+      ? 'b_receiver_setting'
+      : id === 'lighthouse-ending'
+        ? snapshot.role + '_' + snapshot.public.ending
+        : null
+  return cue !== null && snapshot.presentation.cues.some((item) => item.id === cue)
+}
+
 export type PerformanceId =
   | 'clock-power-on'
   | 'echo-ready'
@@ -139,7 +150,7 @@ export class CausalPerformance {
         }
       }
     }
-    if (!id) return
+    if (!id || movedToLighthousePlayer(snapshot, id)) return
     const effect: Performance = {
       id,
       save_id: snapshot.id,

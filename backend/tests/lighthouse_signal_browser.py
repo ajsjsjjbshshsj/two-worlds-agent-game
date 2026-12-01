@@ -156,7 +156,7 @@ def both_see(pages, version):
         )
 
 
-def complete_signal(pages, both_see):
+def complete_signal(pages, both_see, *, rejected=None):
     keeper, observer = pages
     for version, page in enumerate(pages, 1):
         page.locator('form[data-kind="inspect"] button').click()
@@ -189,8 +189,12 @@ def complete_signal(pages, both_see):
 
     keeper.get_by_label("第一拍").select_option("short")
     keeper.get_by_label("第二拍").select_option("long")
-    keeper.get_by_role("button", name="提交回信").click()
-    expect(keeper.get_by_text("回信节拍不匹配", exact=False)).to_be_visible()
+    answer = keeper.get_by_role("button", name="提交回信")
+    if rejected:
+        rejected(keeper, answer.click, "ECHO_REPLY_WRONG")
+    else:
+        answer.click()
+        expect(keeper.get_by_text("回信节拍不匹配", exact=False)).to_be_visible()
     keeper.get_by_label("第一拍").select_option("long")
     keeper.get_by_label("第二拍").select_option("short")
     keeper.get_by_role("button", name="提交回信").click()

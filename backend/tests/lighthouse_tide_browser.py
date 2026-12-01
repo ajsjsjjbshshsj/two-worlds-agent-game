@@ -15,11 +15,15 @@ def button(page, label):
     page.get_by_role("button", name=label, exact=True).click()
 
 
-def play(root, api, ui):
+def play(root, api, ui, *, decorate=None, init_script=None, rejected=None):
     for ending in ("guide_now", "wait_tide"):
-        with game_pages(root, api, ui, "1.2.0", mobile=True) as (pages, both_see):
+        with game_pages(
+            root, api, ui, "1.2.0", mobile=True, init_script=init_script
+        ) as (pages, both_see):
             a, b = pages
-            complete_signal(pages, both_see)
+            if decorate:
+                both_see = decorate(pages, both_see, ending, api)
+            complete_signal(pages, both_see, rejected=rejected)
             choose(b, "route_power", "target", "tower")
             both_see(12)
             choose(a, "inspect", "target", "clock_gears")
@@ -29,8 +33,11 @@ def play(root, api, ui):
             both_see(14)
             expect(a.get_by_text("擦痕不是基准", exact=False)).to_be_visible()
             expect(b.get_by_text("擦痕不是基准", exact=False)).to_have_count(0)
-            button(a, "复位到擦痕")
-            expect(a.get_by_text("复位位置不对", exact=False)).to_be_visible()
+            if rejected:
+                rejected(a, lambda: button(a, "复位到擦痕"), "CLOCK_ALIGNMENT_WRONG")
+            else:
+                button(a, "复位到擦痕")
+                expect(a.get_by_text("复位位置不对", exact=False)).to_be_visible()
             both_see(14)
             button(a, "复位到静止刻线")
             both_see(15)
@@ -45,8 +52,13 @@ def play(root, api, ui):
             expect(b.get_by_text("已提交的潮汐范围", exact=False)).to_have_count(0)
             button(b, "外缘扫描")
             both_see(19)
-            button(b, "定向复扫")
-            expect(b.get_by_text("两份证据没有重合窗口", exact=False)).to_be_visible()
+            if rejected:
+                rejected(b, lambda: button(b, "定向复扫"), "TIDE_NO_OVERLAP")
+            else:
+                button(b, "定向复扫")
+                expect(
+                    b.get_by_text("两份证据没有重合窗口", exact=False)
+                ).to_be_visible()
             both_see(19)
             button(b, "沿岸细扫")
             both_see(20)
