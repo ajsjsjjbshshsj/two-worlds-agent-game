@@ -85,3 +85,23 @@ Store 与调度器联合测试使用实际投影结构。以第 22 版为基线�
 | `876cbe5` [R1 第 2 次](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/46593939241/job/142462903595) | 同一步骤通过，整轮 CI 15/15 通过 |
 
 第二次失败与原先的等待超时发生在不同断言。日志能确定权威进度已更新，但未记录具体演出次数、页面可见性、画质档、浏览器异常或首个快照的来源，无法确认每次缺失的原因。旧实时 3D 路径和验收脚本在对照分支一致，预渲染调度器尚未接入页面。保留原浏览器断言和等待预算，Ubuntu 实时 3D 验收的稳定性仍需观察。
+
+## R2 · SQLite Local Demo 断网验收
+
+[原始失败](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/46596336660/job/142466273892) 来自 `starline_local_demo.py:85`。普通 S03 流程在 `starline_survey_browser.py:305` 调用 `disconnect()`，`lighthouse_signal_browser.py:146` 的旧 WebSocket 关闭断言失败。当时 A 已被置为离线，流程尚未执行发布、安装和后端重启。原日志只有组合断言结果，无法区分浏览器仍持有旧连接与 Playwright 未收到关闭报告。
+
+普通流程用 `expect_websocket` 捕获连接，然后模拟离线并等待 Playwright 的 `close` 和 `is_closed()`。实时 3D 流程另外等到浏览器报告离线，再显式派发页面 `offline`，通过浏览器对象的 `readyState` 检查关闭，并核对新旧连接。应用收到 `offline` 会取消重试和读档、关闭旧 WebSocket 并隔离尾随回调。服务端收到 ASGI `websocket.disconnect` 后退出连接所属的订阅循环。前后端这一运行链路、两个浏览器脚本、Compose 和 CI 配置在基线与待审提交相同。
+
+本机用真实 SQLite、Chrome 158 和两个独立浏览器上下文做四次事件探针。四次都收到原生 `offline`，A 的连接均进入 `CLOSED`，B 保持 `OPEN`，A 复网后建立新连接。两次预先等到 `OPEN` 的尝试观察到应用以该状态调用 `close()`。另两次在连接建立期间先观察到 Playwright 的 `socketerror` 且 `is_closed() == False`，随后才收到 `close` 且 `is_closed() == True`。探针未复现超时或长期存活的旧连接。Playwright 的 `is_closed()` 与 `close` 共用其关闭通知，不能独立证明服务端连接状态。
+
+| 验证 | 实际结果 |
+| --- | --- |
+| 干净基线 `25ec780` 的 Ubuntu Compose | [原样复跑](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/46572521048/job/142475587141) 通过，沿用真实 SQLite、Chromium 和原断言 |
+| 待审提交 `852f9a1` 的 Ubuntu Compose | [原样复跑](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/46596336660/job/142475564942) 通过。该 SHA 首次失败，复跑完成断网、重连、v23 持久化和后端重启，整轮 CI 15/15 通过 |
+| 两个提交本机 `uv run --locked python -m tests.starline_local_demo --compose` | Docker Linux daemon 的命名管道不可用，两个入口都在等待本地 Demo 就绪时退出。Compose 证据来自 Ubuntu CI |
+| 本机 `uv run --locked python -m tests.starline_local_demo` | Windows 原生 Demo 通过，完成注册、同房、S02/S03 和 v23 后端重启恢复 |
+| 本机 `tests.starline_survey_browser` 与 `--3d` | 两项均通过。3D 最终双方均恢复到 v23，安装演出计数为 [1, 1] |
+| 本机前端与 Ruff | 559 项单测通过。TypeScript、生产构建、Ruff lint 和 format 通过 |
+| Ubuntu 后端与 loopback | 全量 pytest 1999 项通过。真实 SQLite 与 MongoDB loopback 2 项通过。本机全量受临时目录权限和数据库环境限制，loopback 另遇 SQLite HTTP 连接超时与缺少 Mongo 配置 |
+
+原关闭超时无法稳定复现，原运行的页面 `offline` 交付、浏览器关闭和 Playwright 通知的先后未知，根因未确认。保留应用和验收代码、关闭断言与等待预算。建议阅读 `disconnect()`、`save-recovery.ts` 的 `suspend()` 及 WebSocket 路由中的 `receive_text()`。R2 停在 PR 审查。
