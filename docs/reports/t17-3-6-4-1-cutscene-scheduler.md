@@ -76,4 +76,12 @@ Store 与调度器联合测试使用实际投影结构。以第 22 版为基线�
 | `npm run typecheck`、`npm run build`、`npm run format:check` | 均通过 |
 | `git diff --check` | 通过 |
 
-本机未复现原 Ubuntu CI 超时，不能确认该次运行的浏览器状态或实际传输顺序。预渲染调度器尚无播放器接入，Ubuntu 运行时数据与浏览器端点到点演出仍以各自 CI 和后续环节为准。
+### Ubuntu CI 复跑
+
+| 提交与运行 | SQLite 实时 3D 结果 |
+| --- | --- |
+| `25ec780` [基线第 2 次](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/46572521048/job/142461649017) | 同一步骤通过 |
+| `876cbe5` [R1 第 1 次](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/46593939241/job/142458295833) | 通过第 14 版 `survey-verified`。两端已读到第 16 版后，B 侧 `sonar` 录得次数未达 3 次，脚本第 256 行断言失败。该次 CI 14/15 通过 |
+| `876cbe5` [R1 第 2 次](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/46593939241/job/142462903595) | 同一步骤通过，整轮 CI 15/15 通过 |
+
+第二次失败与原先的等待超时发生在不同断言。日志能确定权威进度已更新，但未记录具体演出次数、页面可见性、画质档、浏览器异常或首个快照的来源，无法确认每次缺失的原因。旧实时 3D 路径和验收脚本在对照分支一致，预渲染调度器尚未接入页面。保留原浏览器断言和等待预算，Ubuntu 实时 3D 验收的稳定性仍需观察。
