@@ -140,6 +140,9 @@ def disconnect(page, websocket):
     websocket.on("close", lambda _: closed.append(True))
     page.context.set_offline(True)
     page.wait_for_function("navigator.onLine === false")
+    # Network emulation can leave an existing WebSocket open. Notify the app
+    # after Chromium is offline, as in the live 3D flow, then require real close.
+    page.evaluate("window.dispatchEvent(new Event('offline'))")
     deadline = monotonic() + 8
     while not closed and monotonic() < deadline:
         page.wait_for_timeout(25)

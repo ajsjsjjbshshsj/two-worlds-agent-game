@@ -104,4 +104,6 @@ Store 与调度器联合测试使用实际投影结构。以第 22 版为基线�
 | 本机前端与 Ruff | 559 项单测通过。TypeScript、生产构建、Ruff lint 和 format 通过 |
 | Ubuntu 后端与 loopback | 全量 pytest 1999 项通过。真实 SQLite 与 MongoDB loopback 2 项通过。本机全量受临时目录权限和数据库环境限制，loopback 另遇 SQLite HTTP 连接超时与缺少 Mongo 配置 |
 
-原关闭超时无法稳定复现，原运行的页面 `offline` 交付、浏览器关闭和 Playwright 通知的先后未知，根因未确认。保留应用和验收代码、关闭断言与等待预算。建议阅读 `disconnect()`、`save-recovery.ts` 的 `suspend()` 及 WebSocket 路由中的 `receive_text()`。R2 停在 PR 审查。
+后续纯文档提交 `47e2a95` 的 [Ubuntu CI](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/46600234504/job/142479348173) 在更早的 `starline_echo_browser.py:54` 再次命中同一关闭断言，Compose 未执行。针对共享辅助函数做两次控制实验，先等真实 WebSocket 打开，再拦截原生页面离线事件。两次均出现 `navigator.onLine == false`、浏览器连接仍为 `OPEN`、原断言超时。显式送达离线事件后，两次均观察到 A 的真实关闭、B 保持连接及 A 复网新建连接。该实验验证了网络模拟与应用离线通知缺失时的故障机制。原 CI 没有记录通知或连接状态，当次具体触发过程仍未确认。
+
+`lighthouse_signal_browser.py` 的共享 `disconnect()` 现在沿用实时 3D 的事件顺序。先确认真实网络模拟已将浏览器置为离线，再向应用派发 `offline`。真实 Playwright `close` 和 `is_closed()` 两项检查，以及 8 秒等待预算全部保留。修改后同一控制实验通过 2/2，本机 Starline S02 和 S03 普通双浏览器脚本均通过。生产同步、服务器、两个角色和后续重连的行为保持原实现。建议先读 `disconnect()`，再看 `save-recovery.ts` 的 `suspend()` 及 WebSocket 路由中的 `receive_text()`。R2 停在 PR 审查。
