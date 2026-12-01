@@ -23,6 +23,7 @@ def play_live(root, api, ui, *, lose_install_response=False):
     observe = """(() => {
         window.starlineCues = [];
         window.starlineSockets = [];
+        window.starlineSocketVersions = [];
         const getContext = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = function(type, options) {
             return getContext.call(this, type, type === 'webgl2'
@@ -34,11 +35,13 @@ def play_live(root, api, ui, *, lose_install_response=False):
                 const socket = new target(...args);
                 if (socket.url.includes('/api/ws/saves/')) {
                     window.starlineSockets.push(socket);
+                    const versions = [];
+                    window.starlineSocketVersions.push(versions);
                     socket.addEventListener('message', event => {
-                        if (window.starlineHeldVersion === undefined) return;
                         const message = JSON.parse(event.data);
-                        if (message.type === 'snapshot' &&
-                            message.save.version >= window.starlineHeldVersion)
+                        if (message.type !== 'snapshot') return;
+                        versions.push(message.save.version);
+                        if (message.save.version >= window.starlineHeldVersion)
                             event.stopImmediatePropagation();
                     });
                 }
@@ -53,6 +56,19 @@ def play_live(root, api, ui, *, lose_install_response=False):
         });
         observer.observe(document, {subtree: true, attributes: true, attributeFilter: ['data-cue']});
     })()"""
+    if lose_install_response:
+        observe += """;(() => {
+            const fetch = window.fetch.bind(window);
+            window.fetch = async (input, init) => {
+                const response = await fetch(input, init);
+                // Check at delivery to cover reads already in flight when
+                // the installation test starts holding HTTP snapshots.
+                if (window.starlineHeldRead && init?.method === 'GET' &&
+                    new URL(response.url).pathname === window.starlineHeldRead)
+                    throw new TypeError('Test held the HTTP save snapshot');
+                return response;
+            };
+        })()"""
     with game_pages(
         root,
         api,
@@ -347,7 +363,7 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None):
         ]
         assert all(count <= 1 for count in installed_cues)
         if recovery_db:
-            assert installed_cues[0] == 0, "retry played a historical installation"
+            assert installed_cues == [0, 1], installed_cues
         print(f"Starline installed: A/B animation counts {installed_cues}", flush=True)
     for page, panel in ((station, a), (train, b)):
         expect(panel.get_by_text("导轨已安装，回声闸已锁定。")).to_be_visible()
@@ -401,12 +417,30 @@ def install_with_lost_response(station, train, panel, database):
 
     station.route(read_url, hold_reads)
     station.route(command_url, submit)
+    train.evaluate("(path) => window.starlineHeldRead = path", "/api/saves/" + save_id)
     try:
+        # Use the same live transport for v22 and v23. A new socket would
+        # restore v23 as its initial snapshot instead of playing a live cue.
+        train_socket = train.wait_for_function(
+            """() => {
+                const index = window.starlineSockets.findLastIndex(socket => socket.readyState === WebSocket.OPEN);
+                return window.starlineSocketVersions[index]?.includes(22) ? {index} : null;
+            }""",
+            polling=100,
+        ).json_value()["index"]
         panel.get_by_role("button", name="安装已发布导轨", exact=True).click()
         retry = station.get_by_role("button", name="手动确认原请求（相同 UUID 与参数）")
         expect(retry).to_be_enabled(timeout=20_000)
+        train.wait_for_function(
+            "(index) => window.starlineSocketVersions[index].includes(23)",
+            arg=train_socket,
+            polling=100,
+        )
         expect(train.locator(".station-status")).to_have_attribute(
             "data-survey-phase", "installed", timeout=20_000
+        )
+        train.wait_for_function(
+            "() => window.starlineCues.includes('installed')", polling=100
         )
         expect(station.locator(".station-status")).to_have_attribute(
             "data-survey-phase", "published"
@@ -434,11 +468,13 @@ def install_with_lost_response(station, train, panel, database):
         finally:
             repo.close()
     finally:
+        train.evaluate("delete window.starlineHeldRead")
         station.unroute(read_url, hold_reads)
         station.unroute(command_url, submit)
         station.evaluate("delete window.starlineHeldVersion")
     print(
-        "Starline lost install response: original UUID, duplicate receipt, one SQLite commit"
+        "Starline lost install response: B received WS v23 and played installed; "
+        "original UUID, duplicate receipt, one SQLite commit"
     )
 
 

@@ -28,3 +28,11 @@
 先读 [API 回执](../../frontend/tests/operation-audio.spec.ts)、[并发顺序](../../frontend/tests/game-websocket.spec.ts)，再读 [Starline Store 到 3D 验证](../../frontend/tests/starline-live.spec.ts)。在 `backend` 执行 `uv run --locked python -m tests.starline_survey_browser --lost-install-response`。脚本实际提交命令并读取服务端成功回执，由 Playwright 丢弃 A 的响应，暂时拦住 A 的同期存档更新，B 仍通过原服务看到接轨。随后 A 点击原 UUID 确认，测试核对同一请求体、重复回执、SQLite 仅一条该命令回执、两端画布和刷新结果。正常 3D 轨迹继续使用 `--3d` 参数。
 
 实体手机与 GPU 持续性能仍待验证。T17.3.6.4 为后续独立环节，关注预渲染故事片段的跳过、字幕与恢复。
+
+## T17.3.6.3-R1-E2E · 双浏览器安装演出断言
+
+丢响应专项按真实 WebSocket 连接记录快照版本。安装前确认 B 当前连接已收到第 22 版，随后在同一连接等待第 23 版和 `installed` 演出。测试只在这段期间阻止 B 的存档 GET 响应交付，包括拦截前已发出但尚未交付的请求。真实连接和服务器状态照常更新。B 的演出在 A 重试前验证。
+
+原 UUID、完整请求体、重复回执、SQLite 单条接受回执和双端刷新后的状态继续核对。最终演出次数必须为 A/B `[0, 1]`。普通 `--3d` 轨迹保留原有断言，继续覆盖 HTTP 或 WebSocket 先到时的最终画面。等待以版本、演出和界面事件为条件。
+
+本机 Windows Chrome 158.0.8127.38 连续三次执行 `uv run --locked python -m tests.starline_survey_browser --lost-install-response` 均通过。每次都观测到 B 的实时第 23 版、A/B `[0, 1]`、单次 SQLite 提交和双端刷新到第 23 版。前端 530 项单测、类型检查、生产构建、格式检查及浏览器脚本 Ruff 检查通过。
