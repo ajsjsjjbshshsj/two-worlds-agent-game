@@ -252,7 +252,9 @@ def run():
             page.get_by_role("link", name="进入房间", exact=False).click()
             page.get_by_role("link", name="进入剧本书架", exact=False).click()
             page.locator("[data-test=continue-save]").click()
-            expect(page.locator("[data-test=save-entry]")).to_contain_text("进度 2")
+            expect(page.locator("[data-test=save-entry]")).to_have_attribute(
+                "data-version", "2"
+            )
             expect(page.locator("#game-status")).to_contain_text("服务器已确认原操作")
             receipt = save_path + "/receipts/" + captured["uuid"]
             assert (
@@ -274,7 +276,9 @@ def run():
             action.locator("select[name=angle]").select_option("1")
             action.locator("select[name=pattern]").select_option("1")
             action.locator("button").click()
-            expect(page.locator("[data-test=save-entry]")).to_contain_text("进度 3")
+            expect(page.locator("[data-test=save-entry]")).to_have_attribute(
+                "data-version", "3"
+            )
             with closing(sqlite3.connect(folder / "game.sqlite")) as db:
                 stored = json.loads(
                     db.execute(

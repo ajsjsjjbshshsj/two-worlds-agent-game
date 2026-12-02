@@ -106,7 +106,9 @@ def finish(pages, both_see, ending, *, thorough, api):
     version += 1
     both_see(version)
     for page in pages:
-        expect(page.locator('[data-test="save-entry"]')).to_contain_text("decision")
+        expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+            "data-scene", "decision"
+        )
         expect(page.get_by_text("列车已经进站", exact=False)).to_be_visible()
 
     if thorough:
@@ -134,7 +136,9 @@ def finish(pages, both_see, ending, *, thorough, api):
         version += 1
         both_see(version)
         for page in pages:
-            expect(page.locator('[data-test="save-entry"]')).to_contain_text("decision")
+            expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+                "data-scene", "decision"
+            )
         vote(train, chosen)
         version += 1
     else:
@@ -148,7 +152,9 @@ def finish(pages, both_see, ending, *, thorough, api):
     both_see(version)
     summary = "绕行救援" if ending == "rescue_detour" else "直接归站"
     for page in pages:
-        expect(page.locator('[data-test="save-entry"]')).to_contain_text("completed")
+        expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+            "data-scene", "completed"
+        )
         expect(page.get_by_text("已完成，共同结局已确认")).to_be_visible()
         expect(page.get_by_role("heading", name="共同回顾")).to_be_visible()
         expect(page.get_by_text(summary, exact=False).first).to_be_visible()

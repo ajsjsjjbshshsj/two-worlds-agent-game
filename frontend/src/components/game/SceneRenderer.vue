@@ -13,6 +13,8 @@ import LighthouseScene from './LighthouseScene.vue'
 import StarlineScene from './StarlineScene.vue'
 import { deviceLabel } from './device-labels'
 import { choiceLabel, fieldLabel } from './game-labels'
+import { roleName, sceneLabel } from './story-labels'
+const demo = import.meta.env.VITE_DEMO_MODE === 'true'
 const props = defineProps<{ snapshot: GameSnapshot; sessionGeneration?: number }>(),
   emit = defineEmits<{ focusDevice: [id: string]; sessionExpired: [generation: number] }>()
 const svg = ref<SVGSVGElement | null>(null)
@@ -139,9 +141,11 @@ const visual = computed(() =>
   <section
     class="scene-world"
     :class="[snapshot.script_id, snapshot.role, snapshot.scene_id]"
-    :aria-label="`角色 ${snapshot.role.toUpperCase()} · ${snapshot.scene_id}`"
+    :aria-label="`${roleName(snapshot.script_id, snapshot.role)} · ${sceneLabel(snapshot.script_id, snapshot.scene_id)}`"
   >
-    <p class="scene-caption">原创 SVG/CSS 原型 · 非正式美术 · {{ snapshot.scene_id }}</p>
+    <p v-if="demo" class="scene-caption">
+      原创 SVG/CSS 原型 · 非正式美术 · {{ sceneLabel(snapshot.script_id, snapshot.scene_id) }}
+    </p>
     <div class="scene-stage" :data-stage="`${snapshot.script_id}-${snapshot.scene_id}`">
       <img
         v-for="image in images.filter((i) => i.layer === null)"

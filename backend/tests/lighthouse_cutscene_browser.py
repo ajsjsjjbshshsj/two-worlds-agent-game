@@ -204,8 +204,8 @@ def decorate(pages, both_see, ending, api):
                 a.locator('[data-test="script-card"]').filter(
                     has_text="末班星轨"
                 ).locator('[data-test="start-save"]').click()
-                expect(a.locator('[data-test="save-entry"]')).to_contain_text(
-                    "starline"
+                expect(a.locator('[data-test="save-entry"]')).to_have_attribute(
+                    "data-script", "starline"
                 )
                 assert a.url != saved
                 assert a.evaluate(
@@ -217,16 +217,22 @@ def decorate(pages, both_see, ending, api):
                 keeper_cookies = a.context.cookies([api])
                 a.context.add_cookies(b.context.cookies([api]))
                 a.goto(saved)
-                expect(a.locator('[data-test="save-entry"]')).to_contain_text(
-                    "角色 B · completed"
+                expect(a.locator('[data-test="save-entry"]')).to_have_attribute(
+                    "data-role", "b"
+                )
+                expect(a.locator('[data-test="save-entry"]')).to_have_attribute(
+                    "data-scene", "completed"
                 )
                 no_cutscene(a)
                 assert media(a, "wait_tide_a").status == 404
                 assert media(a, "wait_tide_b").ok
                 a.context.add_cookies(keeper_cookies)
                 a.reload()
-                expect(a.locator('[data-test="save-entry"]')).to_contain_text(
-                    "角色 A · completed"
+                expect(a.locator('[data-test="save-entry"]')).to_have_attribute(
+                    "data-role", "a"
+                )
+                expect(a.locator('[data-test="save-entry"]')).to_have_attribute(
+                    "data-scene", "completed"
                 )
                 no_cutscene(a)
         elif version == 28:

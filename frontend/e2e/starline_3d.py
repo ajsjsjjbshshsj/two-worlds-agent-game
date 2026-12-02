@@ -259,8 +259,8 @@ def run():
                     {"id": "rail_connected", "value": True},
                 ]
                 sockets[-1].send(json.dumps({"type": "snapshot", "save": save}))
-                expect(page.locator('[data-test="save-entry"]')).to_contain_text(
-                    "进度 8"
+                expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+                    "data-version", "8"
                 )
                 expect(canvas).to_have_attribute("data-quality", "static")
                 assert before != canvas.screenshot()
@@ -284,7 +284,9 @@ def run():
                 {"id": "rail_connected", "value": True}
             ]
             page.reload()
-            expect(page.locator('[data-test="save-entry"]')).to_contain_text("boarding")
+            expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+                "data-scene", "boarding"
+            )
             expect(hotspot).to_be_visible()
             canvas.evaluate(
                 "c => c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()"

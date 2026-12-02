@@ -91,12 +91,12 @@ def play(root, api, ui, *, decorate=None, init_script=None, rejected=None):
                 choose(page, "vote_ending", "choice", ending)
                 both_see(version)
             for page in pages:
-                expect(page.locator('[data-test="save-entry"]')).to_contain_text(
-                    "completed"
+                expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+                    "data-scene", "completed"
                 )
                 page.reload()
-                expect(page.locator('[data-test="save-entry"]')).to_contain_text(
-                    "completed"
+                expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+                    "data-scene", "completed"
                 )
                 summary = (
                     "双方选择立即引航"

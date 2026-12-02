@@ -334,9 +334,9 @@ def run():
                         before = len(model["commands"])
                         page.locator("#game-actions select").first.select_option("1")
                         page.locator("#game-actions button[type=submit]").first.click()
-                        expect(page.locator("[data-test=save-entry]")).to_contain_text(
-                            "进度 8"
-                        )
+                        expect(
+                            page.locator("[data-test=save-entry]")
+                        ).to_have_attribute("data-version", "8")
                         assert len(model["commands"]) == before + 1
                         assert model["commands"][-1]["expected_version"] == 7
                         if story == "lighthouse":

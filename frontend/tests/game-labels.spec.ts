@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { actionLabel, choiceLabel, fieldLabel } from '../src/components/game/game-labels'
 import { deviceLabel } from '../src/components/game/device-labels'
+import { roleName, sceneLabel, storyTitle } from '../src/components/game/story-labels'
 import type { Scalar } from '../src/types/game'
 
 interface Field {
@@ -8,6 +9,8 @@ interface Field {
   choices?: Scalar[]
 }
 interface Script {
+  metadata: { id: string; title: string; roles: { id: 'a' | 'b'; name: string }[] }
+  scenes: { id: string; title: string }[]
   actions: { kind: string; parameters?: Field[] }[]
   devices: { id: string; fields: Field[] }[]
   clues: { id: string; shareable: boolean }[]
@@ -23,6 +26,10 @@ describe('published-schema UI labels', () => {
   })
   for (const [file, script] of Object.entries(stories)) {
     it(file, () => {
+      const { id, title, roles } = script.metadata
+      expect(storyTitle(id)).toBe(title)
+      for (const role of roles) expect(roleName(id, role.id)).toBe(role.name)
+      for (const scene of script.scenes) expect(sceneLabel(id, scene.id)).toBe(scene.title)
       function checks(field: Field) {
         expect(fieldLabel(field.id), field.id).not.toBe('参数')
         for (const choice of field.choices ?? []) {

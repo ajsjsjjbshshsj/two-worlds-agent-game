@@ -13,6 +13,8 @@ import StarlineSurveyPanel from '../components/game/StarlineSurveyPanel.vue'
 import GameCutscenes from '../3d/cutscenes/GameCutscenes.vue'
 import { useGameStore } from '../stores/game'
 import { useIdentityStore } from '../stores/identity'
+import { roleName, sceneLabel, storyTitle } from '../components/game/story-labels'
+const demo = import.meta.env.VITE_DEMO_MODE === 'true'
 const StationPreview =
   import.meta.env.DEV || import.meta.env.VITE_STARLINE_3D === '1'
     ? defineAsyncComponent(() => import('../3d/StationPreview.vue'))
@@ -129,15 +131,25 @@ function discardOriginal() {
       :ready="!offline && (game.realtime === 'live' || (game.realtime === 'http' && game.canAct))"
       @session-expired="identity.expireSession" />
     <template v-if="game.snapshot"
-      ><section data-test="save-entry">
+      ><section
+        data-test="save-entry"
+        :data-script="game.snapshot.script_id"
+        :data-role="game.snapshot.role"
+        :data-scene="game.snapshot.scene_id"
+        :data-version="game.snapshot.version"
+        :data-content-version="game.snapshot.script_version"
+      >
         <p>
-          {{ game.snapshot.script_id }} · 角色 {{ game.snapshot.role.toUpperCase() }} ·
-          {{ game.snapshot.scene_id }} · 内容 {{ game.snapshot.script_version }} · 进度
-          {{ game.snapshot.version }}
+          {{ storyTitle(game.snapshot.script_id) }} ·
+          {{ roleName(game.snapshot.script_id, game.snapshot.role) }} ·
+          {{ sceneLabel(game.snapshot.script_id, game.snapshot.scene_id) }} · 第
+          {{ game.snapshot.version }} 步
         </p>
         <p class="notice">
-          {{ game.snapshot.completed ? '已完成，共同结局已确认' : '仅在服务端确认后改变世界' }} ·
-          T11.2 原型 · 支持音频与字幕，正式素材与完整演出待后续。
+          {{ game.snapshot.completed ? '已完成，共同结局已确认' : '仅在服务端确认后改变世界' }}
+          <template v-if="demo">
+            · T11.2 原型 · 支持音频与字幕，正式素材与完整演出待后续。</template
+          >
         </p>
         <RouterLink class="action-link" :to="'/pairs/' + game.snapshot.pair_id + '/library'"
           >返回书架 →</RouterLink

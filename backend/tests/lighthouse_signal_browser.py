@@ -259,7 +259,9 @@ def play(root, api, ui):
         complete_signal(pages, both_see)
         for page in pages:
             expect(page.get_by_text("信号已锁定", exact=True)).to_be_visible()
-            expect(page.locator('[data-test="save-entry"]')).to_contain_text("repair")
+            expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+                "data-scene", "repair"
+            )
             page.reload()
             expect(page.get_by_text("信号已锁定", exact=True)).to_be_visible()
             expect(page.get_by_role("button", name="锁定信号")).to_have_count(0)
