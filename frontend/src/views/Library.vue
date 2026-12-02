@@ -4,6 +4,8 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import SpaceShell from '../components/SpaceShell.vue'
 import { usePairsStore } from '../stores/pairs'
 import { useLibraryStore } from '../stores/library'
+import { sceneLabel } from '../components/game/story-labels'
+import { formatLocalDate } from '../services/local-date'
 const pairs = usePairsStore(),
   library = useLibraryStore(),
   route = useRoute(),
@@ -74,12 +76,18 @@ async function open(id: string, version?: string) {
             </p>
             <div class="progress-strip">
               <strong>{{
-                !card.save ? '尚未开始' : card.save.completed ? '已完成' : '进行中'
+                !card.save ? '尚未开始' : card.save.completed ? '已通关' : '进行中'
               }}</strong
               ><template v-if="card.save"
-                ><span>场景 {{ card.save.scene_id }} · 进度版本 {{ card.save.version }}</span
+                ><span
+                  >场景 {{ sceneLabel(card.save.script_id, card.save.scene_id) }} · 第
+                  {{ card.save.version }} 步</span
                 ><span>绑定内容 {{ card.save.script_version }}</span
-                ><span>最后更新 {{ card.save.updated_at }}</span
+                ><span
+                  >最后更新
+                  <time :datetime="card.save.updated_at">{{
+                    formatLocalDate(card.save.updated_at)
+                  }}</time></span
                 ><span
                   v-if="card.save.script_version !== card.script.content_version"
                   class="notice"
@@ -123,7 +131,7 @@ async function open(id: string, version?: string) {
         >
           <p>
             {{ save.script_id }} · {{ save.script_version }} ·
-            {{ save.completed ? '已完成' : '进行中' }}
+            {{ save.completed ? '已通关' : '进行中' }}
           </p>
           <button class="secondary" :disabled="library.busy" @click="open(save.script_id)">
             读取原存档
