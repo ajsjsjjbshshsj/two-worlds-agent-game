@@ -133,6 +133,17 @@ class DialogueView(ContentModel):
     created_at: UTCDateTime
 
 
+class NpcHintView(ContentModel):
+    level: int
+    text: Text
+
+
+class NpcView(ContentModel):
+    name: Text
+    can_talk: bool
+    hints: tuple[NpcHintView, ...]
+
+
 class LighthouseSignalView(ContentModel):
     phase: lighthouse_signal.SignalPhase
     contrast_confirmed: StrictBool
@@ -241,6 +252,7 @@ class TrainSurveyView(SurveyProgressView):
 class PersonalView(ContentModel):
     clues: tuple[ClueView, ...]
     dialogue: tuple[DialogueView, ...] = ()
+    npc: NpcView | None = Field(default=None, exclude_if=lambda value: value is None)
     devices: tuple[DeviceView, ...]
     observations: tuple[ObservationView, ...]
     puzzle_evidence: tuple[PuzzleEvidenceView, ...] | None = Field(
@@ -774,6 +786,15 @@ def project_save(
             puzzle_milestones=_puzzle_milestones(state),
         ),
         personal=PersonalView(
+            npc=NpcView(
+                name=script.npc.name,
+                can_talk=not state.completed,
+                hints=tuple(
+                    NpcHintView(level=hint.level, text=hint.text)
+                    for hint in sorted(script.npc.hints, key=lambda item: item.level)
+                    if hint.scene_id == state.scene_id
+                ),
+            ),
             lighthouse_signal=_lighthouse_signal(state, script, role),
             lighthouse_tide=_lighthouse_tide(state, script, role),
             starline_echo=_starline_echo(state, script, role),

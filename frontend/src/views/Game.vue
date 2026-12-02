@@ -10,6 +10,7 @@ import SignalPanel from '../components/game/SignalPanel.vue'
 import TidePanel from '../components/game/TidePanel.vue'
 import StarlineEchoPanel from '../components/game/StarlineEchoPanel.vue'
 import StarlineSurveyPanel from '../components/game/StarlineSurveyPanel.vue'
+import NpcDrawer from '../components/game/NpcDrawer.vue'
 import GameCutscenes from '../3d/cutscenes/GameCutscenes.vue'
 import { useGameStore } from '../stores/game'
 import { useIdentityStore } from '../stores/identity'
@@ -216,6 +217,21 @@ function discardOriginal() {
           @command="game.submit"
         />
         <div id="game-information" tabindex="-1" class="game-information">
+          <NpcDrawer
+            v-if="game.snapshot.personal.npc"
+            :key="
+              [
+                identity.sessionGeneration,
+                game.snapshot.id,
+                game.snapshot.role,
+                game.snapshot.scene_id,
+              ].join('/')
+            "
+            :npc="game.snapshot.personal.npc"
+            :dialogue="game.snapshot.personal.dialogue"
+            :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
+            @question="game.submitTalk"
+          />
           <section class="resource-panel">
             <h2>我的设备</h2>
             <Device
