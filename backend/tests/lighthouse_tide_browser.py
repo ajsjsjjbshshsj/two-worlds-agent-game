@@ -7,7 +7,10 @@ from tests.lighthouse_signal_browser import complete_signal, game_pages, serve
 
 def choose(page, kind, name, value):
     form = page.locator(f'form[data-kind="{kind}"]')
-    form.locator(f'select[name="{name}"]').select_option(label=value)
+    control = form.locator(f'select[name="{name}"]')
+    option = control.locator(f'option[data-choice="{value}"]')
+    expect(option).to_have_count(1)
+    control.select_option(value=option.get_attribute("value"))
     form.get_by_role("button").click()
 
 

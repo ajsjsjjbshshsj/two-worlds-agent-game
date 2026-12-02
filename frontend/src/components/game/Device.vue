@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Scalar } from '../../types/game'
 import { deviceLabel } from './device-labels'
+import { choiceLabel, fieldLabel } from './game-labels'
 defineProps<{ id: string; fields: Record<string, Scalar> }>()
 </script>
 <template>
@@ -31,8 +32,8 @@ defineProps<{ id: string; fields: Record<string, Scalar> }>()
               transition: 'transform .6s',
             }"
           /></svg
-        ><strong>{{ key }}</strong
-        ><span>{{ typeof value === 'boolean' ? (value ? '开启' : '关闭') : value }}</span>
+        ><strong>{{ fieldLabel(key) }}</strong
+        ><span>{{ choiceLabel(key, value) }}</span>
       </div>
     </div>
   </article>

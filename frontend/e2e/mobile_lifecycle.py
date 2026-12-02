@@ -201,8 +201,8 @@ def run():
             command(partner, path, 1, "inspect", {"target": "sea_chart"})
             expect(page.locator("[data-test=save-entry]")).to_contain_text("进度 2")
             action = actions.locator("[data-kind=set_emitter]")
-            action.locator("[name=angle]").select_option(label="90")
-            action.locator("[name=pattern]").select_option(label="pulse")
+            action.locator("[name=angle]").select_option(label="90°")
+            action.locator("[name=pattern]").select_option(label="脉冲")
             action.locator("button").tap()
             expect(page.locator("[data-test=save-entry]")).to_contain_text("进度 3")
             page.wait_for_function("probe.plays.filter(x=>!x.loop).length === 1")
@@ -220,8 +220,8 @@ def run():
                 route.abort("failed")
 
             page.route("**" + path + "/commands", lose_response, times=1)
-            action.locator("[name=angle]").select_option(label="0")
-            action.locator("[name=pattern]").select_option(label="pulse")
+            action.locator("[name=angle]").select_option(label="0°")
+            action.locator("[name=pattern]").select_option(label="脉冲")
             action.locator("button").tap()
             expect(page.locator("#game-status")).to_contain_text("原 UUID 已保留")
             assert captured
@@ -258,8 +258,8 @@ def run():
 
             # Moving to repair removes the calibration transcript, retains the authorized bed.
             page.emulate_media(reduced_motion="no-preference")
-            action.locator("[name=angle]").select_option(label="90")
-            action.locator("[name=pattern]").select_option(label="pulse")
+            action.locator("[name=angle]").select_option(label="90°")
+            action.locator("[name=pattern]").select_option(label="脉冲")
             action.locator("button").tap()
             expect(page.locator("[data-test=save-entry]")).to_contain_text("进度 6")
             enable.tap()

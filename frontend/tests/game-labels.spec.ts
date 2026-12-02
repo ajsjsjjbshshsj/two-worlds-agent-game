@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest'
+import { actionLabel, choiceLabel, fieldLabel } from '../src/components/game/game-labels'
+import { deviceLabel } from '../src/components/game/device-labels'
+import type { Scalar } from '../src/types/game'
+
+interface Field {
+  id: string
+  choices?: Scalar[]
+}
+interface Script {
+  actions: { kind: string; parameters?: Field[] }[]
+  devices: { id: string; fields: Field[] }[]
+  clues: { id: string; shareable: boolean }[]
+}
+const stories = import.meta.glob<Script>('../../backend/src/twoworlds/content/scripts/*/*.json', {
+  eager: true,
+  import: 'default',
+})
+
+describe('published-schema UI labels', () => {
+  it('exercises both stories and all six versions', () => {
+    expect(Object.keys(stories)).toHaveLength(6)
+  })
+  for (const [file, script] of Object.entries(stories)) {
+    it(file, () => {
+      function checks(field: Field) {
+        expect(fieldLabel(field.id), field.id).not.toBe('参数')
+        for (const choice of field.choices ?? []) {
+          expect(choiceLabel(field.id, choice), String(choice)).not.toBe('未知状态')
+          if (typeof choice === 'string')
+            expect(choiceLabel(field.id, choice)).toMatch(/\p{Script=Han}/u)
+        }
+      }
+      for (const action of script.actions) {
+        expect(actionLabel(action.kind), action.kind).not.toBe('执行行动')
+        for (const field of action.parameters ?? []) checks(field)
+      }
+      for (const device of script.devices) {
+        expect(deviceLabel(device.id), device.id).not.toBe('设备')
+        for (const field of device.fields) checks(field)
+      }
+      for (const clue of script.clues.filter(({ shareable }) => shareable)) {
+        expect(choiceLabel('clue_id', clue.id)).not.toBe('未知状态')
+      }
+    })
+  }
+})

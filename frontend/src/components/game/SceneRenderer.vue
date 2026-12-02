@@ -12,6 +12,7 @@ import { animatePerformance } from '../../services/performance-animation'
 import LighthouseScene from './LighthouseScene.vue'
 import StarlineScene from './StarlineScene.vue'
 import { deviceLabel } from './device-labels'
+import { choiceLabel, fieldLabel } from './game-labels'
 const props = defineProps<{ snapshot: GameSnapshot; sessionGeneration?: number }>(),
   emit = defineEmits<{ focusDevice: [id: string]; sessionExpired: [generation: number] }>()
 const svg = ref<SVGSVGElement | null>(null)
@@ -217,7 +218,7 @@ const visual = computed(() =>
       >
         {{ deviceLabel(String(id))
         }}<span v-for="(value, key) in fields" :key="key"
-          >{{ key }}：{{ typeof value === 'boolean' ? (value ? '开启' : '关闭') : value }}</span
+          >{{ fieldLabel(key) }}：{{ choiceLabel(key, value) }}</span
         >
       </button>
     </div>

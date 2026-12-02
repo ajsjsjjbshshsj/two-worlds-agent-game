@@ -1,3 +1,5 @@
+import { localizedLabel } from './game-labels'
+
 const names: Record<string, string> = {
   emitter: '发射器',
   receiver: '观测接收器',
@@ -13,5 +15,4 @@ const names: Record<string, string> = {
   platform: '接车轨道',
 }
 
-// Display names only; unknown identifiers remain readable without guessing state.
-export const deviceLabel = (id: string) => (names[id] ? `${names[id]} · ${id}` : id)
+export const deviceLabel = (id: string) => localizedLabel(names, id, '设备')
