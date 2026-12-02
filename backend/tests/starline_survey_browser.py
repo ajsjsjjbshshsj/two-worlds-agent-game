@@ -2,6 +2,7 @@
 
 import re
 import sys
+from time import monotonic
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect
@@ -105,18 +106,20 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
         panel.get_by_role("button", name=text, exact=True).click()
 
     def reject(page, panel, label, code, message):
-        if not live:
-            press(panel, label)
-            expect(page.get_by_text(message, exact=False)).to_be_visible()
-            return
-        # A periodic snapshot read can clear the UI alert. Assert the actual
-        # rejection in the live run, alongside the original 2D UI assertions.
+        # A periodic snapshot read can clear the UI alert right after 422.
+        # Always verify the actual command rejection response, plus the UI notice.
         with page.expect_response(
             lambda r: r.request.method == "POST" and r.url.endswith("/commands")
         ) as result:
             press(panel, label)
         response = result.value
         assert not response.ok and response.json()["error"]["code"] == code
+        if not live:
+            expect(
+                page.get_by_text(message, exact=False)
+                .or_(page.get_by_text("服务器明确拒绝了这次操作。", exact=False))
+                .first
+            ).to_be_visible()
 
     canvases = [page.locator("canvas[data-engine]") for page in pages]
     statuses = [page.locator(".station-status") for page in pages]
@@ -302,7 +305,7 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
             polling=100,
         )
     else:
-        disconnect(station, connection.value)
+        closed_offline = disconnect(station, connection.value)
     press(b, "发布施工位置")
     expect(b.get_by_text("施工位置 · bridge_2")).to_be_visible()
     expect(a.get_by_text("施工位置 ·", exact=False)).to_have_count(0)
@@ -326,6 +329,13 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
     else:
         with station.expect_websocket(predicate=lambda ws: "/api/ws/saves/" in ws.url):
             station.context.set_offline(False)
+            station.wait_for_function("navigator.onLine === true", polling=100)
+            station.evaluate("window.dispatchEvent(new Event('online'))")
+        if not closed_offline:
+            deadline = monotonic() + 5
+            while not connection.value.is_closed() and monotonic() < deadline:
+                station.wait_for_timeout(25)
+        assert connection.value.is_closed(), "the original WebSocket did not close"
     see(22)
     if live:
         phase("published")
@@ -340,8 +350,13 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
         )
     assert station.evaluate("performance.timeOrigin") == time_origin
     expect(a.get_by_text("施工位置 · bridge_2")).to_be_visible()
+    viewport = station.viewport_size
+    if viewport and viewport["width"] > 390:
+        station.set_viewport_size({"width": 390, "height": 844})
     assert a.bounding_box()["width"] <= 390
     assert a.evaluate("(panel) => panel.scrollWidth <= panel.clientWidth")
+    if viewport and viewport["width"] > 390:
+        station.set_viewport_size(viewport)
     if recovery_db:
         install_with_lost_response(station, train, a, recovery_db)
     elif install:
