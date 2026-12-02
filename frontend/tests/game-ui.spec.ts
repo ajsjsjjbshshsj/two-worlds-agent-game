@@ -68,7 +68,7 @@ it('uses visible devices only and changes confirmed beam angle with snapshot', a
   expect(w.text()).not.toContain('发射器')
   expect(w.text()).not.toContain('power_panel')
   expect(w.text()).toContain('能源面板')
-  expect(w.find('svg').attributes('aria-label')).toContain('原型')
+  expect(w.find('svg').attributes('aria-label')).toContain('场景画面')
   w.unmount()
 })
 it('dynamic typed actions submit only user parameters and keyboard-native controls', async () => {

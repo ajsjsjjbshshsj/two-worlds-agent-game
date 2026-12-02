@@ -508,8 +508,8 @@ export function parseGame(v: unknown): GameSnapshot {
     }
   })
   let npc: NpcView | undefined
-  if (personal.npc !== undefined) {
-    const data = object(personal.npc)
+  if (personal.npc_view !== undefined) {
+    const data = object(personal.npc_view)
     if (typeof data.can_talk !== 'boolean') return invalidResponse()
     npc = {
       name: text(data.name),

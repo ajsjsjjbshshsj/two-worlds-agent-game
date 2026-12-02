@@ -205,8 +205,8 @@ it('matches per-story progress and continues original version instead of creatin
   expect(wrapper.text()).toContain('尚未开始')
   expect(wrapper.text()).toContain('1.0.0')
   await wrapper.get('[data-test=continue-save]').trigger('click')
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/saves/save_one'))
   await flushPromises()
-  expect(router.currentRoute.value.path).toBe('/saves/save_one')
   expect(wrapper.get('[data-test=save-entry]').text()).toContain('第 7 步')
   expect(wrapper.text()).not.toContain('T11.2 原型')
   expect(
@@ -236,8 +236,8 @@ it('groups editions in one card and opens a new version from the completed save'
   expect(card.findAll('option').map((option) => option.text())).toEqual(['2.0.0', '1.0.0'])
   expect(card.get('[data-test=replay-save]').text()).toBe('重新开始')
   await card.get('[data-test=upgrade-save]').trigger('click')
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/saves/replay_one'))
   await flushPromises()
-  expect(router.currentRoute.value.path).toBe('/saves/replay_one')
   expect(fetch.mock.calls.find(([path]) => path === '/api/saves/save_one/replay')?.[1]?.body).toBe(
     '{"script_version":"2.0.0"}',
   )

@@ -24,11 +24,6 @@ export const useLibraryStore = defineStore('library', () => {
   let epoch = 0,
     reading = 0
   const progressReady = ref(false)
-  let catalogRequest: ReturnType<typeof libraryApi.catalog> | undefined
-  function publicCatalog() {
-    catalogRequest ??= libraryApi.catalog().finally(() => (catalogRequest = undefined))
-    return catalogRequest
-  }
   function reset() {
     epoch++
     reading++
@@ -56,7 +51,7 @@ export const useLibraryStore = defineStore('library', () => {
     const current = epoch
     loading.value = true
     try {
-      const [catalog, progress] = await Promise.all([publicCatalog(), libraryApi.saves(id)])
+      const [catalog, progress] = await Promise.all([libraryApi.catalog(), libraryApi.saves(id)])
       if (current !== epoch) return
       if (
         progress.some((s) => s.pair_id !== id) ||

@@ -159,7 +159,9 @@ const visual = computed(() =>
         ref="svg"
         viewBox="0 0 800 430"
         role="img"
-        :aria-label="`${snapshot.script_id} ${snapshot.role} ${snapshot.scene_id} 原型场景`"
+        :aria-label="
+          sceneLabel(snapshot.script_id, snapshot.scene_id) + (demo ? '原型场景' : '场景画面')
+        "
       >
         <rect class="prototype-sky" width="800" height="430" fill="#102b46" />
         <circle
@@ -249,7 +251,7 @@ const visual = computed(() =>
     </p>
     <p class="help">画面仅使用服务端确认的本人设备及授权视觉反馈；未知状态不推测。</p>
     <p v-if="failed" class="notice" role="status">
-      图片暂不可用，仍可使用原型设备、观察文字与行动操作。
+      图片暂不可用，仍可使用设备、观察文字与行动操作。
     </p>
   </section>
 </template>

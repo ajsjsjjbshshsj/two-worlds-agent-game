@@ -147,11 +147,11 @@ def test_initial_snapshot_is_a_separate_explicit_contract():
             "dialogue",
             "devices",
             "observations",
-            "npc",
+            "npc_view",
         }
-        assert view["personal"]["npc"]["name"] == "潮汐记录员"
-        assert view["personal"]["npc"]["can_talk"] is True
-        assert view["personal"]["npc"]["hints"] == [
+        assert view["personal"]["npc_view"]["name"] == "潮汐记录员"
+        assert view["personal"]["npc_view"]["can_talk"] is True
+        assert view["personal"]["npc_view"]["hints"] == [
             {"level": hint.level, "text": hint.text}
             for hint in script().npc.hints
             if hint.scene_id == "calibration"

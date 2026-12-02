@@ -252,7 +252,9 @@ class TrainSurveyView(SurveyProgressView):
 class PersonalView(ContentModel):
     clues: tuple[ClueView, ...]
     dialogue: tuple[DialogueView, ...] = ()
-    npc: NpcView | None = Field(default=None, exclude_if=lambda value: value is None)
+    npc_view: NpcView | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     devices: tuple[DeviceView, ...]
     observations: tuple[ObservationView, ...]
     puzzle_evidence: tuple[PuzzleEvidenceView, ...] | None = Field(
@@ -786,7 +788,7 @@ def project_save(
             puzzle_milestones=_puzzle_milestones(state),
         ),
         personal=PersonalView(
-            npc=NpcView(
+            npc_view=NpcView(
                 name=script.npc.name,
                 can_talk=not state.completed,
                 hints=tuple(
