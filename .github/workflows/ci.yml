@@ -203,7 +203,7 @@ jobs:
   acceptance-e2e:
     name: Acceptance / dual-browser (${{ matrix.storage }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -268,6 +268,10 @@ jobs:
         timeout-minutes: 8
         working-directory: backend
         run: uv run --locked python -m tests.lighthouse_cutscene_browser --storage "${{ matrix.storage }}"
+      - name: Starline 1.2.0 dual endings over ${{ matrix.storage }}
+        timeout-minutes: 20
+        working-directory: backend
+        run: uv run --locked python -m tests.starline_endings_browser --storage "${{ matrix.storage }}"
       - name: Starline S02/S03 live 3D over SQLite
         if: matrix.storage == 'sqlite'
         timeout-minutes: 8

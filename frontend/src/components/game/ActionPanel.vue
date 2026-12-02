@@ -4,6 +4,26 @@ import { validParameter, type Action, type ParameterValue } from '../../types/ga
 const props = defineProps<{ actions: Action[]; disabled: boolean }>(),
   emit = defineEmits<{ command: [id: string, args: Record<string, unknown>] }>()
 const drafts = reactive<Record<string, Record<string, ParameterValue>>>({})
+const fieldNames: Record<string, string> = {
+  engine: '引擎',
+  sonar: '声呐',
+  lamp: '信号灯',
+  track: '接车轨道',
+  choice: '结局',
+}
+function choiceLabel(choice: ParameterValue) {
+  if (choice === true) return '开启'
+  if (choice === false) return '关闭'
+  return (
+    {
+      track_1: '一号轨',
+      track_2: '二号轨',
+      track_3: '三号轨',
+      rescue_detour: '绕行救援',
+      return_station: '直接归站',
+    }[String(choice)] ?? String(choice)
+  )
+}
 const names: Record<string, string> = {
   inspect: '检查物件',
   set_emitter: '调节发射器',
@@ -61,7 +81,7 @@ function send(a: Action) {
     >
       <h3>{{ names[a.kind] ?? a.kind }}</h3>
       <label v-for="p in a.parameters" :key="p.id"
-        >{{ p.id
+        >{{ fieldNames[p.id] ?? p.id
         }}<select
           v-if="p.choices.length"
           :name="p.id"
@@ -74,7 +94,7 @@ function send(a: Action) {
         >
           <option v-if="p.nullable" :value="-1">空值</option>
           <option v-for="(choice, index) in p.choices" :key="index" :value="index">
-            {{ choice }}
+            {{ choiceLabel(choice) }}
           </option></select
         ><input
           v-else-if="p.value_type === 'boolean'"

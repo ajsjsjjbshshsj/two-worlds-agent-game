@@ -190,6 +190,7 @@ function discardOriginal() {
       <StarlineSurveyPanel
         v-if="game.snapshot.personal.starline_survey"
         :survey="game.snapshot.personal.starline_survey"
+        :scene-id="game.snapshot.scene_id"
         :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
         @command="game.submitSurvey"
       />

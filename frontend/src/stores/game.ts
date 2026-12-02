@@ -281,6 +281,11 @@ export const useGameStore = defineStore('game', () => {
             {
               POWER_BUDGET_EXCEEDED: '设备总功率超过预算，请重新分配能源。',
               WRONG_TRACK: '当前轨道与已确认信号不符，请与搭档核对。',
+              SIGNAL_UNAVAILABLE: '信号灯当前无电，不能确认灯号。',
+              SIGNAL_NOT_CONFIRMED: '请等待列车端确认灯号，再选择接车轨道。',
+              DISPATCH_NOT_READY: '接车需要引擎和信号灯开启，并关闭声呐。',
+              ENDING_UNAVAILABLE: '当前还不能进行共同选择。',
+              SAVE_COMPLETED: '本次故事已经完成，不能再修改结果。',
               SIGNAL_UNSTABLE: '信号尚未稳定，请交流当前观察并调整设备。',
               CLOCK_UNPOWERED: '时钟已断电，请让观测站恢复灯塔供电。',
               CLOCK_SUPPLY_UNSTABLE: '齿轮尚未稳定，请核对供电档位。',

@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import type { StarlineSurvey, SurveyCommand } from '../../types/game'
 
-const props = defineProps<{ survey: StarlineSurvey; disabled: boolean }>()
+const props = defineProps<{
+  survey: StarlineSurvey
+  disabled: boolean
+  sceneId?: string
+}>()
 const emit = defineEmits<{ command: [kind: SurveyCommand, choice?: string | null] }>()
 const can = (command: SurveyCommand) => props.survey.commands.includes(command)
 const phases: Record<StarlineSurvey['phase'], string> = {
@@ -21,7 +25,13 @@ const phases: Record<StarlineSurvey['phase'], string> = {
       <p>{{ phases[survey.phase] }}</p>
       <p v-if="survey.segment">施工位置 · {{ survey.segment }}</p>
       <p v-else-if="!survey.ready">等待回声复核与当前勘测条件。请核对东闸、挡片、声呐和引擎。</p>
-      <p v-if="survey.phase === 'installed'">本次 S03 试玩到此结束，可返回书架继续此存档。</p>
+      <p v-if="survey.phase === 'installed' && sceneId === 'boarding'">
+        导轨已经装好。列车端请切换能源并确认灯号，站台端再按自己的记录选择轨道。
+      </p>
+      <p v-else-if="survey.phase === 'installed' && sceneId === 'decision'">
+        列车已经进站。请双方各自选择结局，一致后这段旅程才会完成。
+      </p>
+      <p v-else-if="survey.phase === 'installed'">定位已经完成。请查看当前场景和共同回顾。</p>
       <p v-if="survey.phase === 'collecting'">
         近测{{ survey.near_done ? '已完成' : '待完成' }} · 站台参照{{
           survey.reference_set ? '可用' : '待设置'
