@@ -4,9 +4,11 @@ from dataclasses import dataclass
 import hashlib
 import json
 import os
+import stat
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Lock
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -24,6 +26,7 @@ from ._publication_files import (
     canonical_relative,
     canonical_root,
     parse_document,
+    publication_stat,
     read_bytes,
     safe_path,
     write_new,
@@ -66,6 +69,27 @@ class ReleaseRecord(ReleaseApproval):
     format: Literal["twoworlds-release-v1"]
     script_id: Identifier
     content_version: Version
+
+
+@dataclass(frozen=True)
+class PublishedRelease:
+    record: ReleaseRecord
+    script: ScriptVersion
+    _directory: Path
+
+    def read_media(self, asset_id: str) -> bytes:
+        seal = next(
+            (item for item in self.record.media if item.asset_id == asset_id), None
+        )
+        if seal is None:
+            raise PublicationError("PUBLICATION_NOT_FOUND")
+        try:
+            raw = read_bytes(self._directory, f"assets/{seal.path}", MAX_MEDIA_BYTES)
+        except FileNotFoundError:
+            raise PublicationError("PUBLICATION_INTEGRITY_MISMATCH") from None
+        if _hash(raw) != seal.sha256:
+            raise PublicationError("PUBLICATION_INTEGRITY_MISMATCH")
+        return raw
 
 
 @dataclass(frozen=True)
@@ -185,6 +209,10 @@ class PublicationStore:
 
     def __init__(self, root: str | Path):
         self._root = canonical_root(root)
+        self._releases: dict[
+            tuple[str, str], tuple[tuple[int, int, int, int], PublishedRelease]
+        ] = {}
+        self._release_lock = Lock()
         self._verify_registry()
 
     def _verify_registry(self):
@@ -217,14 +245,49 @@ class PublicationStore:
             raise PublicationError("PUBLICATION_WRITE_FAILED") from None
         return cls(root)
 
-    def _record(self, script_id: str, version: str):
+    def release(self, script_id: str, version: str) -> PublishedRelease:
         self._verify_registry()
-        script_id, version = _reference(script_id, version)
+        return self._record(*_reference(script_id, version))
+
+    def _stamp(self, key):
+        script_id, version = key
+        relative = f"{script_id}/{version}"
         try:
-            release = safe_path(self._root, f"{script_id}/{version}")
+            seal = publication_stat(self._root, f"{relative}/release.json")
         except FileNotFoundError:
-            raise PublicationError("PUBLICATION_NOT_FOUND") from None
-        return self._validate(release, script_id, version)
+            try:
+                publication_stat(self._root, relative)
+            except FileNotFoundError:
+                raise PublicationError("PUBLICATION_NOT_FOUND") from None
+            raise PublicationError("PUBLICATION_INTEGRITY_MISMATCH") from None
+        if not stat.S_ISREG(seal.st_mode):
+            raise PublicationError("PUBLICATION_READ_FAILED")
+        return self._root / relative, (
+            seal.st_mtime_ns,
+            seal.st_size,
+            seal.st_ctime_ns,
+            seal.st_ino,
+        )
+
+    def _record(
+        self, script_id: str, version: str, *, verify=False
+    ) -> PublishedRelease:
+        key = (script_id, version)
+        # Validate a new stamp once when synchronous HTTP/WS readers arrive together.
+        with self._release_lock:
+            try:
+                directory, stamp = self._stamp(key)
+                cached = self._releases.get(key)
+                if not verify and cached is not None and cached[0] == stamp:
+                    return cached[1]
+                release = self._validate(directory, *key)
+                if (directory, stamp) != self._stamp(key):
+                    raise PublicationError("PUBLICATION_INTEGRITY_MISMATCH")
+            except PublicationError:
+                self._releases.pop(key, None)
+                raise
+            self._releases[key] = (stamp, release)
+            return release
 
     def _validate(self, release: Path, script_id: str, version: str):
         try:
@@ -249,7 +312,7 @@ class PublicationStore:
             assets = safe_path(release, "assets")
             checks = audit_media(script, assets, record)
             _approved(script, raw, checks, record)
-            return record, script, release
+            return PublishedRelease(record, script, release)
         except (FileNotFoundError, ValidationError):
             raise PublicationError("PUBLICATION_INTEGRITY_MISMATCH") from None
         except PublicationError as error:
@@ -261,33 +324,30 @@ class PublicationStore:
             raise
 
     def load(self, script_id: str, version: str) -> ScriptVersion:
-        return self._record(script_id, version)[1]
+        return self.release(script_id, version).script
 
     def read_media(self, script_id: str, version: str, asset_id: str) -> bytes:
         """内部内容读取；玩家权限由后续T03/T08另行检查，不是公开媒体路由。"""
-        record, _, release = self._record(script_id, version)
-        seal = next((item for item in record.media if item.asset_id == asset_id), None)
-        if seal is None:
-            raise PublicationError("PUBLICATION_NOT_FOUND")
-        raw = read_bytes(release, f"assets/{seal.path}", MAX_MEDIA_BYTES)
-        if _hash(raw) != seal.sha256:
-            raise PublicationError("PUBLICATION_INTEGRITY_MISMATCH")
-        return raw
+        return self.release(script_id, version).read_media(asset_id)
 
     def catalog(self) -> tuple[ScriptMetadata, ...]:
+        return self._catalog()
+
+    def _catalog(self, *, verify=False) -> tuple[ScriptMetadata, ...]:
         self._verify_registry()
         entries = []
         for folder in self._root.iterdir():
             if folder.name.startswith(".") or folder.name == "registry.json":
                 continue
-            parent = safe_path(self._root, folder.name)
-            if not parent.is_dir():
+            if not stat.S_ISDIR(publication_stat(self._root, folder.name).st_mode):
                 raise PublicationError("PUBLICATION_INVALID_REGISTRY")
-            for version in parent.iterdir():
+            for version in folder.iterdir():
                 if version.name.startswith("."):
                     continue
-                identifier, number = _reference(parent.name, version.name)
-                entries.append(self.load(identifier, number).metadata)
+                identifier, number = _reference(folder.name, version.name)
+                entries.append(
+                    self._record(identifier, number, verify=verify).script.metadata
+                )
         return tuple(
             sorted(
                 entries,
@@ -299,8 +359,11 @@ class PublicationStore:
         )
 
     def audit(self, script_id: str, version: str) -> tuple[MediaStatus, ...]:
-        record, script, release = self._record(script_id, version)
-        return audit_media(script, release / "assets", record)
+        self._verify_registry()
+        release = self._record(*_reference(script_id, version), verify=True)
+        return audit_media(
+            release.script, release._directory / "assets", release.record
+        )
 
     def publish(
         self,
@@ -312,7 +375,7 @@ class PublicationStore:
     ) -> ReleaseRecord:
         script_id, version = _reference(script_id, version)
         # 发现库中已有损坏时先拒绝继续发布；隐藏暂存和锁不是登记条目。
-        self.catalog()
+        self._catalog(verify=True)
         lock_parent = self._root / ".locks" / script_id
         (self._root / ".locks").mkdir(exist_ok=True)
         safe_path(self._root, ".locks")

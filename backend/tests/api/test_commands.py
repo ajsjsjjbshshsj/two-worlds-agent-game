@@ -74,6 +74,33 @@ def test_receipt_precedes_version_and_returns_current_private_snapshot(world):
             assert clue.text not in json.dumps(duplicate, ensure_ascii=False)
 
 
+def test_catalog_and_command_latency_logs_only_use_route_templates(world, caplog):
+    game, a, _, _, save, _, _, _, _ = world
+    caplog.set_level("INFO", "uvicorn.error")
+    ok(game.http.get("/api/scripts", params={"private": "timing-query-sentinel"}))
+    game.accept(a, save, "inspect", {"target": "maintenance_log"})
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "uvicorn.error"
+    ]
+    assert [message.split(" elapsed_ms=")[0] for message in messages] == [
+        "API latency route=/api/scripts",
+        "API latency route=/api/saves/{save_id}/commands",
+    ]
+    for message in messages:
+        assert float(message.split(" elapsed_ms=")[1]) >= 0
+        assert all(
+            secret not in message
+            for secret in (
+                save["id"],
+                a.token,
+                "timing-query-sentinel",
+                "maintenance_log",
+            )
+        )
+
+
 def test_partner_version_cannot_confirm_an_uncommitted_request(world):
     game, a, b, _, initial, repo, _, _, _ = world
     pending = command(initial, "inspect", {"target": "maintenance_log"})

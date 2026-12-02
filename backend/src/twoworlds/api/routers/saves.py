@@ -1,4 +1,8 @@
+import logging
+from time import perf_counter
+
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.routing import APIRoute
 
 from twoworlds.api.auth import Authenticated, current_identity
 from twoworlds.api.schemas.saves import CreateSave
@@ -13,7 +17,32 @@ from twoworlds.application.saves import (
 )
 from twoworlds.content.schema import ScriptMetadata
 
-router = APIRouter()
+logger = logging.getLogger("uvicorn.error")
+_TIMED_ROUTES = {"/api/scripts", "/api/saves/{save_id}/commands"}
+
+
+class TimedSaveRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+        if self.path not in _TIMED_ROUTES:
+            return handler
+
+        async def timed(request):
+            start = perf_counter()
+            try:
+                return await handler(request)
+            finally:
+                # Only the declared template and duration are written to logs.
+                logger.info(
+                    "API latency route=%s elapsed_ms=%.2f",
+                    self.path,
+                    (perf_counter() - start) * 1000,
+                )
+
+        return timed
+
+
+router = APIRouter(route_class=TimedSaveRoute)
 
 
 @router.get("/api/scripts", response_model=list[ScriptMetadata])

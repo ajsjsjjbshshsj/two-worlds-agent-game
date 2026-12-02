@@ -233,7 +233,8 @@ class SaveService:
     @_fail_safely
     def read_media(self, actor_id, save_id, asset_id) -> MediaContent:
         save, _, role = self._authorized_save(actor_id, save_id)
-        script = self._publications.load(save.script_id, save.script_version)
+        release = self._publications.release(save.script_id, save.script_version)
+        script = release.script
         snapshot = project_save(save.state, script, role, save.public_history)
         presentation = snapshot.presentation
         visible = {asset.asset_id for cue in presentation.cues for asset in cue.assets}
@@ -244,9 +245,7 @@ class SaveService:
         if asset_id not in visible:
             raise SaveError("MEDIA_NOT_FOUND")
         asset = next(asset for asset in script.media if asset.id == asset_id)
-        raw = self._publications.read_media(
-            save.script_id, save.script_version, asset_id
-        )
+        raw = release.read_media(asset_id)
         content = media_content(asset, raw)
         if content is None:
             raise SaveError("CONTENT_UNAVAILABLE")

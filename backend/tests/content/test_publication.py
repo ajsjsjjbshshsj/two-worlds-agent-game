@@ -5,10 +5,12 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import subprocess
 import struct
 import sys
+from time import perf_counter
 import wave
 import zlib
 from zipfile import ZipFile, Path as ZipPath
@@ -560,6 +562,113 @@ def test_existing_store_detects_root_registry_changes(tmp_path):
     with pytest.raises(module.PublicationError) as error:
         store.catalog()
     assert error.value.code == "PUBLICATION_INVALID_REGISTRY"
+
+
+def test_catalog_warm_cache_validates_six_versions_once_and_100_reads_under_one_second(
+    tmp_path, monkeypatch
+):
+    from tests.save_support import make_publications
+
+    _, register = make_publications(tmp_path)
+    for script in ("lighthouse", "starline"):
+        for version in ("1.0.0", "1.1.0", "1.2.0"):
+            register(identifier=script, version=version, source_version=version)
+    store = api().PublicationStore(tmp_path / "releases")
+    validate = store._validate
+    calls = []
+
+    def record(directory, script_id, version):
+        calls.append((script_id, version))
+        return validate(directory, script_id, version)
+
+    monkeypatch.setattr(store, "_validate", record)
+    expected = store.catalog()
+    assert len(expected) == 6
+    start = perf_counter()
+    for _ in range(100):
+        assert store.catalog() == expected
+    elapsed = perf_counter() - start
+    assert elapsed < 1, f"100 warm catalog reads took {elapsed:.3f}s"
+    assert len(calls) == len(set(calls)) == 6
+
+
+def test_concurrent_cold_read_and_release_stamp_invalidation(tmp_path, monkeypatch):
+    module = api()
+    root = tmp_path / "published"
+    store = module.PublicationStore.initialize(root)
+    publish(store, draft(tmp_path / "draft"))
+    validate = store._validate
+    calls = []
+
+    def record(*args):
+        calls.append(True)
+        return validate(*args)
+
+    monkeypatch.setattr(store, "_validate", record)
+    with ThreadPoolExecutor(8) as workers:
+        results = list(workers.map(lambda _: store.load("alpha", "1.0.0"), range(16)))
+    assert all(script is results[0] for script in results)
+    assert len(calls) == 1
+    path = root / "alpha/1.0.0/release.json"
+    before = path.stat()
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
+    replacement = store.load("alpha", "1.0.0")
+    assert replacement == results[0] and replacement is not results[0]
+    assert len(calls) == 2
+    original = path.read_bytes()
+    path.write_bytes(original + b"invalid")
+    with pytest.raises(module.PublicationError):
+        store.load("alpha", "1.0.0")
+    path.write_bytes(original)
+    assert store.load("alpha", "1.0.0") == replacement
+    assert len(calls) == 4
+
+
+def test_warm_media_rehashes_requested_bytes_and_explicit_audit_still_checks_all(
+    tmp_path, monkeypatch
+):
+    module = api()
+    root = tmp_path / "published"
+    store = module.PublicationStore.initialize(root)
+    publish(store, draft(tmp_path / "draft"))
+    store.load("alpha", "1.0.0")
+    read_bytes = module.read_bytes
+    paths = []
+
+    def recorded(directory, relative, limit):
+        paths.append(relative)
+        return read_bytes(directory, relative, limit)
+
+    monkeypatch.setattr(module, "read_bytes", recorded)
+    voice = "assets/alpha/1.0.0/b_voice.wav"
+    assert store.read_media("alpha", "1.0.0", "b_voice").startswith(b"RIFF")
+    assert paths == ["registry.json", voice]
+    (root / "alpha/1.0.0" / voice).write_bytes(b"other")
+    with pytest.raises(module.PublicationError, match="PUBLICATION_INTEGRITY_MISMATCH"):
+        store.read_media("alpha", "1.0.0", "b_voice")
+    with pytest.raises(module.PublicationError, match="PUBLICATION_INTEGRITY_MISMATCH"):
+        store.audit("alpha", "1.0.0")
+
+
+def test_warm_release_cannot_follow_replaced_version_directory(tmp_path):
+    module = api()
+    root = tmp_path / "published"
+    store = module.PublicationStore.initialize(root)
+    publish(store, draft(tmp_path / "draft"))
+    store.load("alpha", "1.0.0")
+    original = root / "alpha/1.0.0"
+    moved = original.rename(tmp_path / "moved")
+    directory_link(original, moved)
+    try:
+        with pytest.raises(module.PublicationError, match="PUBLICATION_PATH_FORBIDDEN"):
+            store.load("alpha", "1.0.0")
+        with pytest.raises(module.PublicationError, match="PUBLICATION_PATH_FORBIDDEN"):
+            store.catalog()
+    finally:
+        if sys.platform == "win32":
+            original.rmdir()
+        else:
+            original.unlink()
 
 
 @pytest.mark.parametrize("limit", ["single", "total"])

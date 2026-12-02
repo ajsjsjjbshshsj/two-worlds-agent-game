@@ -168,6 +168,16 @@ finally:
         assert homepage.headers["x-content-type-options"] == "nosniff"
         assert "no-store" in a.get("/sw.js").headers["cache-control"]
         assert a.get("/health/ready").status_code == 404
+        cold_catalog = a.get("/api/scripts")
+        cold_catalog.raise_for_status()
+        assert any(item["id"] == "lighthouse" for item in cold_catalog.json())
+        warm_catalog = a.get("/api/scripts")
+        warm_catalog.raise_for_status()
+        assert warm_catalog.json() == cold_catalog.json()
+        assert warm_catalog.elapsed.total_seconds() < 0.2, warm_catalog.elapsed
+        print(
+            f"PASS warm HTTPS catalog {warm_catalog.elapsed.total_seconds() * 1000:.1f} ms"
+        )
         for path in ("/api", "/api/unknown"):
             result = a.get(path)
             assert (
@@ -440,7 +450,11 @@ def main():
             port["host_ip"] == "127.0.0.1" for port in services["gateway"]["ports"]
         )
         try:
+            started = monotonic()
             compose("up", "-d", "--no-build" if args.prebuilt else "--build", "--wait")
+            print(
+                f"Compose up through healthy: {monotonic() - started:.2f}s (includes container setup)"
+            )
             compose("exec", "-T", "gateway", "nginx", "-t")
             try:
                 compose("run", "--rm", "--no-deps", "-e", "SMTP_HOST=", "backend")

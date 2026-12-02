@@ -63,6 +63,27 @@ def safe_path(root: Path, relative: str) -> Path:
         raise PublicationError("PUBLICATION_PATH_FORBIDDEN") from None
 
 
+def publication_stat(root: Path, relative: str) -> os.stat_result:
+    """Check metadata under a canonical root without resolving or opening file contents."""
+    canonical_relative(relative)
+    path = root
+    try:
+        for part in relative.split("/"):
+            path = path / part
+            metadata = path.lstat()
+            if (
+                stat.S_ISLNK(metadata.st_mode)
+                or getattr(metadata, "st_file_attributes", 0)
+                & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            ):
+                raise PublicationError("PUBLICATION_PATH_FORBIDDEN")
+        return metadata
+    except FileNotFoundError:
+        raise
+    except OSError:
+        raise PublicationError("PUBLICATION_PATH_FORBIDDEN") from None
+
+
 def read_bytes(root: Path, relative: str, limit: int) -> bytes:
     try:
         path = safe_path(root, relative)
