@@ -15,6 +15,7 @@ import {
   pixelRatio,
   qualityProfiles,
   watchFrameBudget,
+  type SceneNavigator,
 } from './quality'
 
 export function mountStation(
@@ -25,8 +26,12 @@ export function mountStation(
   connected: () => boolean,
 ) {
   const requested = new URLSearchParams(location.search).get('quality') ?? undefined
+  const device = navigator as SceneNavigator
   const budget = watchFrameBudget(
-    chooseQuality(canvas.clientWidth, navigator.hardwareConcurrency, requested),
+    chooseQuality(canvas.clientWidth, navigator.hardwareConcurrency, requested, {
+      memory: device.deviceMemory,
+      effectiveType: device.connection?.effectiveType,
+    }),
   )
   let profile = qualityProfiles[budget.tier === 'static' ? 'mobile-low' : budget.tier]
   const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'low-power' })

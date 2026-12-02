@@ -8,6 +8,7 @@ import { disposeModel, starlineView } from '../src/3d/scenes/starline'
 import CutscenePreview from '../src/3d/cutscenes/CutscenePreview.vue'
 import {
   chooseQuality,
+  allowStationDownload,
   frameScheduler,
   pixelRatio,
   qualityProfiles,
@@ -109,6 +110,11 @@ it('limits pixel allocation independently of phone DPR and viewport', () => {
   expect(chooseQuality(390, 8)).toBe('mobile-standard')
   expect(chooseQuality(1280, 4)).toBe('pc-standard')
   expect(chooseQuality(1280, 8)).toBe('pc-high')
+  expect(chooseQuality(1280, 8, undefined, { effectiveType: '3g' })).toBe('mobile-low')
+  expect(chooseQuality(390, 8, undefined, { memory: 2 })).toBe('mobile-low')
+  expect(allowStationDownload({ effectiveType: '2g' })).toBe(false)
+  expect(allowStationDownload({ effectiveType: '4g', saveData: true })).toBe(false)
+  expect(allowStationDownload({ effectiveType: '3g' })).toBe(true)
   const profile = qualityProfiles['mobile-low']
   expect(pixelRatio(profile, 390, 500, 3) ** 2 * 390 * 500).toBeCloseTo(profile.pixels)
 })

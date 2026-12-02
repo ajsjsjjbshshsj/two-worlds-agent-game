@@ -20,8 +20,28 @@ const nextTier: Record<Quality, RenderTier> = {
   'mobile-low': 'static',
 }
 
-export function chooseQuality(width: number, cpu: number, requested?: string): Quality {
+export interface SceneConnection extends EventTarget {
+  effectiveType?: string
+  saveData?: boolean
+}
+
+export type SceneNavigator = Navigator & { connection?: SceneConnection; deviceMemory?: number }
+
+export function allowStationDownload(
+  connection?: Pick<SceneConnection, 'effectiveType' | 'saveData'>,
+) {
+  return !connection?.saveData && !['slow-2g', '2g'].includes(connection?.effectiveType ?? '')
+}
+
+export function chooseQuality(
+  width: number,
+  cpu: number,
+  requested?: string,
+  profile?: { memory?: number; effectiveType?: string },
+): Quality {
   if (requested && Object.hasOwn(qualityProfiles, requested)) return requested as Quality
+  if (profile?.effectiveType === '3g' || (profile?.memory !== undefined && profile.memory <= 2))
+    return 'mobile-low'
   if (width < 550) return cpu >= 6 ? 'mobile-standard' : 'mobile-low'
   return cpu >= 8 ? 'pc-high' : 'pc-standard'
 }

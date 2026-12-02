@@ -1,7 +1,5 @@
 import { BufferGeometry, Color, Line, Material, Mesh, Object3D, Texture, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import platformUrl from '../assets/starline/survey_a.glb?url'
-import cabUrl from '../assets/starline/survey_b.glb?url'
 import type { GameSnapshot } from '../../types/game'
 import { createStarlineEffects } from './starline-effects'
 import type { StarlineLiveView } from './starline-live'
@@ -59,7 +57,11 @@ export function disposeModel(root: Object3D) {
 }
 
 export async function loadStation(view: StationView, signal: AbortSignal) {
-  const response = await fetch(view.platform ? platformUrl : cabUrl, { signal })
+  const { default: url } = await (view.platform
+    ? import('../assets/starline/survey_a.glb?url')
+    : import('../assets/starline/survey_b.glb?url'))
+  signal.throwIfAborted()
+  const response = await fetch(url, { signal })
   if (!response.ok) throw new Error('Scene download failed')
   const { scene: root } = await new GLTFLoader().parseAsync(await response.arrayBuffer(), '')
   try {

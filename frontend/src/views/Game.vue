@@ -11,11 +11,12 @@ import TidePanel from '../components/game/TidePanel.vue'
 import StarlineEchoPanel from '../components/game/StarlineEchoPanel.vue'
 import StarlineSurveyPanel from '../components/game/StarlineSurveyPanel.vue'
 import NpcDrawer from '../components/game/NpcDrawer.vue'
-import GameCutscenes from '../3d/cutscenes/GameCutscenes.vue'
+import { allowStationDownload, type SceneNavigator } from '../3d/core/quality'
 import { useGameStore } from '../stores/game'
 import { useIdentityStore } from '../stores/identity'
 import { roleName, sceneLabel, storyTitle } from '../components/game/story-labels'
 const demo = import.meta.env.VITE_DEMO_MODE === 'true'
+const GameCutscenes = defineAsyncComponent(() => import('../3d/cutscenes/GameCutscenes.vue'))
 const StationPreview =
   import.meta.env.DEV || import.meta.env.VITE_STARLINE_3D === '1'
     ? defineAsyncComponent(() => import('../3d/StationPreview.vue'))
@@ -24,6 +25,9 @@ const route = useRoute(),
   game = useGameStore(),
   identity = useIdentityStore()
 const offline = inject<Ref<boolean>>('twoworlds-offline', ref(navigator.onLine === false))
+const connection = (navigator as SceneNavigator).connection
+const allow3d = ref(allowStationDownload(connection))
+const update3d = () => (allow3d.value = allowStationDownload(connection))
 const syncLabels = {
   idle: '',
   connecting: '正在同步最新进度…',
@@ -52,8 +56,12 @@ function warnUnload(event: BeforeUnloadEvent) {
     event.returnValue = true
   }
 }
-onMounted(() => window.addEventListener('beforeunload', warnUnload))
+onMounted(() => {
+  window.addEventListener('beforeunload', warnUnload)
+  connection?.addEventListener('change', update3d)
+})
 onBeforeUnmount(() => {
+  connection?.removeEventListener('change', update3d)
   window.removeEventListener('beforeunload', warnUnload)
   game.reset()
 })
@@ -158,7 +166,11 @@ function discardOriginal() {
       </section>
       <StationPreview
         v-if="
-          StationPreview && route.query.preview === '3d' && game.snapshot.script_id === 'starline'
+          StationPreview &&
+          allow3d &&
+          !offline &&
+          route.query.preview === '3d' &&
+          game.snapshot.script_id === 'starline'
         "
         :key="
           [
