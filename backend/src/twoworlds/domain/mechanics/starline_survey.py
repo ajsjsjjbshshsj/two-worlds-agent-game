@@ -111,10 +111,17 @@ def validate_invariants(state: GameState, script: ScriptVersion) -> None:
     survey = state.puzzles.s03
     proof = starline_echo.current(state).verified
     active = survey.active_evidence()
+    # Installation keeps the S02/S03 proof. Later boarding, decision and
+    # completion scenes are the same save, not a new survey.
+    scenes = (
+        {"boarding", "decision", "completed"}
+        if survey.installed is not None
+        else {"survey"}
+    )
     if (
         state.fact("track_scanned") is not (survey.published is not None)
         or state.fact("rail_installed") is not (survey.installed is not None)
-        or state.scene_id not in {"survey", "boarding"}
+        or state.scene_id not in scenes
         or (active and not ready(state, script))
         or (survey.published is not None and proof is None)
         or (

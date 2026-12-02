@@ -3,7 +3,7 @@
     "id": "starline",
     "content_version": "1.2.0",
     "title": "末班星轨",
-    "summary": "失落站台与末班列车以两处参照交叉定位断轨。开发版开放至导轨安装。",
+    "summary": "失落站台与末班列车以两处参照交叉定位断轨，再交换灯号接车并共同选择结局。内部开发版，尚未正式发行。",
     "roles": [
       {
         "id": "a",
@@ -706,6 +706,180 @@
       ],
       "error_codes": [
         "TRACK_NOT_SCANNED"
+      ]
+    },
+    {
+      "id": "confirm_signal",
+      "kind": "confirm_signal",
+      "roles": [
+        "b"
+      ],
+      "scene_ids": [
+        "boarding"
+      ],
+      "parameters": [],
+      "preconditions": [
+        {
+          "kind": "device",
+          "device_id": "power_panel",
+          "field": "lamp",
+          "equals": true
+        }
+      ],
+      "effects": [
+        {
+          "op": "set_fact",
+          "fact_id": "signal_confirmed",
+          "value": true
+        },
+        {
+          "op": "set_fact",
+          "fact_id": "confirmed_signal",
+          "value": "blue_double_flash"
+        },
+        {
+          "op": "observe",
+          "audience": "public",
+          "text": "列车确认信号为蓝色双闪；请站台端按自己的记录选择接车轨道。"
+        }
+      ],
+      "error_codes": [
+        "SIGNAL_UNAVAILABLE",
+        "NO_STATE_CHANGE"
+      ]
+    },
+    {
+      "id": "set_platform",
+      "kind": "set_platform",
+      "roles": [
+        "a"
+      ],
+      "scene_ids": [
+        "boarding"
+      ],
+      "parameters": [
+        {
+          "id": "track",
+          "value_type": "string",
+          "choices": [
+            "track_1",
+            "track_2",
+            "track_3"
+          ]
+        }
+      ],
+      "preconditions": [
+        {
+          "kind": "fact",
+          "fact_id": "signal_confirmed",
+          "equals": true
+        }
+      ],
+      "effects": [
+        {
+          "op": "set_device",
+          "device_id": "platform",
+          "field": "track",
+          "parameter": "track"
+        }
+      ],
+      "error_codes": [
+        "SIGNAL_NOT_CONFIRMED",
+        "NO_STATE_CHANGE"
+      ]
+    },
+    {
+      "id": "dispatch_train",
+      "kind": "dispatch_train",
+      "roles": [
+        "b"
+      ],
+      "scene_ids": [
+        "boarding"
+      ],
+      "parameters": [],
+      "preconditions": [
+        {
+          "kind": "fact",
+          "fact_id": "rail_installed",
+          "equals": true
+        },
+        {
+          "kind": "fact",
+          "fact_id": "signal_confirmed",
+          "equals": true
+        },
+        {
+          "kind": "device",
+          "device_id": "power_panel",
+          "field": "engine",
+          "equals": true
+        },
+        {
+          "kind": "device",
+          "device_id": "power_panel",
+          "field": "sonar",
+          "equals": false
+        },
+        {
+          "kind": "device",
+          "device_id": "power_panel",
+          "field": "lamp",
+          "equals": true
+        }
+      ],
+      "effects": [
+        {
+          "op": "set_fact",
+          "fact_id": "train_dispatched",
+          "value": true
+        },
+        {
+          "op": "enter_scene",
+          "scene_id": "decision"
+        }
+      ],
+      "error_codes": [
+        "DISPATCH_NOT_READY",
+        "WRONG_TRACK"
+      ]
+    },
+    {
+      "id": "vote_ending",
+      "kind": "vote_ending",
+      "roles": [
+        "a",
+        "b"
+      ],
+      "scene_ids": [
+        "decision"
+      ],
+      "parameters": [
+        {
+          "id": "choice",
+          "value_type": "string",
+          "choices": [
+            "rescue_detour",
+            "return_station"
+          ]
+        }
+      ],
+      "preconditions": [
+        {
+          "kind": "fact",
+          "fact_id": "train_dispatched",
+          "equals": true
+        }
+      ],
+      "effects": [
+        {
+          "op": "record_vote",
+          "parameter": "choice"
+        }
+      ],
+      "error_codes": [
+        "ENDING_UNAVAILABLE",
+        "NO_STATE_CHANGE"
       ]
     }
   ],

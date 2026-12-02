@@ -135,7 +135,7 @@ def test_complete_chain_with_both_marker_orders(script, marker_first):
     )
     assert state.puzzles.s02.verified == s02
     reject(state, script, "a", "set_echo_gate", "ACTION_UNAVAILABLE", position="west")
-    reject(state, script, "b", "dispatch_train", "UNKNOWN_ACTION")
+    reject(state, script, "b", "dispatch_train", "DISPATCH_NOT_READY")
 
 
 @pytest.mark.parametrize(
@@ -445,3 +445,109 @@ def test_nullable_does_not_add_null_to_other_parameters():
     raw = {"id": "reference", "value_type": "string", "max_length": 36}
     assert "nullable" not in ParameterDefinition.model_validate(raw).model_dump()
     assert ParameterDefinition.model_validate(raw | {"nullable": True}).nullable is True
+
+
+BOARDING_POWER = {"engine": True, "sonar": False, "lamp": True}
+
+
+def boarded(script):
+    state = verified(script)
+    proof = state.puzzles.s03.verification.id
+    state = run(state, script, "b", "scan_track", verification_id=str(proof)).state
+    return run(state, script, "a", "install_rail", segment="bridge_2").state
+
+
+def kinds(state, script, role):
+    return {item.kind for item in project_save(state, script, role).available_actions}
+
+
+@pytest.mark.parametrize("ending", ["rescue_detour", "return_station"])
+def test_installed_survey_reaches_one_shared_ending(script, ending):
+    state = boarded(script)
+    echo_id = state.puzzles.s02.verified.sample.id
+    published = state.puzzles.s03.published
+    installed = state.puzzles.s03.installed
+    assert state.scene_id == "boarding" and state.fact("signal_confirmed") is False
+    state = run(
+        state, script, "b", "allocate_power", engine=False, sonar=True, lamp=False
+    ).state
+    reject(state, script, "b", "confirm_signal", "SIGNAL_UNAVAILABLE")
+    reject(
+        state,
+        script,
+        "b",
+        "allocate_power",
+        "POWER_BUDGET_EXCEEDED",
+        engine=True,
+        sonar=True,
+        lamp=True,
+    )
+    reject(state, script, "a", "allocate_power", "ROLE_FORBIDDEN", **BOARDING_POWER)
+    reject(state, script, "a", "confirm_signal", "ROLE_FORBIDDEN")
+    reject(state, script, "b", "set_platform", "ROLE_FORBIDDEN", track="track_2")
+    reject(state, script, "a", "dispatch_train", "ROLE_FORBIDDEN")
+    reject(state, script, "a", "set_platform", "SIGNAL_NOT_CONFIRMED", track="track_2")
+    assert "confirm_signal" not in kinds(state, script, "a")
+    assert "set_platform" not in kinds(state, script, "b")
+    assert "dispatch_train" not in kinds(state, script, "a")
+
+    state = run(state, script, "b", "allocate_power", **BOARDING_POWER).state
+    assert state.version > 0 and power_unchanged(state) == (True, False, True)
+    state = run(state, script, "b", "confirm_signal").state
+    assert state.fact("confirmed_signal") == "blue_double_flash"
+    assert "set_platform" in kinds(state, script, "a")
+    assert "dispatch_train" in kinds(state, script, "b")
+    state = run(state, script, "a", "set_platform", track="track_1").state
+    reject(state, script, "b", "dispatch_train", "WRONG_TRACK")
+    assert state.device("platform", "track") == "track_1"
+    state = run(state, script, "a", "set_platform", track="track_2").state
+    dim = run(
+        state, script, "b", "allocate_power", engine=False, sonar=False, lamp=True
+    ).state
+    reject(dim, script, "b", "dispatch_train", "DISPATCH_NOT_READY")
+    assert dim.fact("signal_confirmed") is True and dim.scene_id == "boarding"
+    state = run(dim, script, "b", "allocate_power", **BOARDING_POWER).state
+    state = run(state, script, "b", "dispatch_train").state
+    assert (
+        state.scene_id == "decision"
+        and state.fact("train_dispatched") is True
+        and state.completed is False
+        and state.puzzles.s05.dispatched is None
+    )
+
+    other = "return_station" if ending == "rescue_detour" else "rescue_detour"
+    pending = run(state, script, "a", "vote_ending", choice=ending).state
+    assert pending.scene_id == "decision" and pending.completed is False
+    assert [item.ending_id for item in pending.votes] == [ending]
+    split = run(pending, script, "b", "vote_ending", choice=other).state
+    assert split.completed is False and split.scene_id == "decision"
+    reject(split, script, "a", "vote_ending", "NO_STATE_CHANGE", choice=ending)
+    done = run(split, script, "b", "vote_ending", choice=ending).state
+    assert (
+        done.scene_id == "completed"
+        and done.completed is True
+        and done.ending_id == ending
+        and done.fact("ending_id") == ending
+        and done.fact("completed") is True
+    )
+    reject(done, script, "a", "vote_ending", "SAVE_COMPLETED", choice=other)
+    reject(done, script, "b", "allocate_power", "SAVE_COMPLETED", **BOARDING_POWER)
+    assert done.puzzles.s02.verified.sample.id == echo_id
+    assert done.puzzles.s03.published == published
+    assert done.puzzles.s03.installed == installed
+    assert kinds(done, script, "a") == kinds(done, script, "b") == set()
+    for role, hidden, device in (
+        ("a", "列车功率板", "power_panel"),
+        ("b", "站台检修记录", "platform"),
+    ):
+        view = project_save(done, script, role).model_dump(mode="json")
+        assert view["scene_id"] == "completed" and view["completed"] is True
+        assert view["public"]["ending"] == ending
+        assert hidden not in str(view)
+        assert device not in view["personal"]["devices"]
+
+
+def power_unchanged(state):
+    return tuple(
+        state.device("power_panel", key) for key in ("engine", "sonar", "lamp")
+    )

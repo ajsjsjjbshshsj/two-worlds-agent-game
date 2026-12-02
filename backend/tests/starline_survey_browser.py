@@ -158,7 +158,7 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
     choose(station, "set_echo_gate", "position", "east")
     see(3)
     power = train.locator('form[data-kind="allocate_power"]')
-    power.locator('select[name="sonar"]').select_option(label="true")
+    power.locator('select[name="sonar"]').select_option(label="开启")
     power.get_by_role("button").click()
     see(4)
     if live:
