@@ -237,7 +237,6 @@ function discardOriginal() {
             <p v-for="e in game.snapshot.public.events" :key="e.ordinal">{{ e.text }}</p>
             <h2 v-if="game.snapshot.completed">共同回顾</h2>
             <p>{{ game.snapshot.public.recap.summary }}</p>
-            <p v-for="m in game.snapshot.public.recap.milestones" :key="m.ordinal">{{ m.text }}</p>
           </section>
         </div>
       </div>

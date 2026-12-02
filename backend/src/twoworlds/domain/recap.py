@@ -357,3 +357,25 @@ def build_public_recap(
     """根据公共里程碑重建回顾，窗口内事件只用于校验历史完整性。"""
     _, recap = read_public_history(history, script, ending_id)
     return recap
+
+
+def public_display_events(recap: PublicRecap) -> tuple[PublicEvent, ...]:
+    """Project milestone notifications without repeating the clues or ending prose."""
+    events = []
+    for step in recap.milestones:
+        kind: PublicKind
+        text = step.text
+        if step.kind == "clue_shared":
+            kind, text = "clue_shared", "已共享一条线索。"
+        elif step.kind == "scene_entered":
+            kind = "scene_changed"
+        elif step.kind == "game_completed":
+            kind, text = "game_completed", "双方已确认共同结局。"
+        else:
+            kind = "fact_changed"
+        events.append(
+            PublicEvent(
+                version=step.version, ordinal=step.ordinal, kind=kind, text=text
+            )
+        )
+    return tuple(events)

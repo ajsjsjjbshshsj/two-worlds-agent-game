@@ -52,6 +52,7 @@ from .recap import (
     PublicEvent,
     PublicHistory,
     PublicRecap,
+    public_display_events,
     read_public_history,
 )
 
@@ -750,7 +751,7 @@ def project_save(
             or facts != expected_facts
         ):
             raise DomainError("INVALID_PUBLIC_HISTORY")
-        events = history.events
+        events = public_display_events(recap)
     scene = next(item for item in script.scenes if item.id == state.scene_id)
     clues = sorted(script.clues, key=lambda item: item.id)
     devices = {item.id: item for item in state.devices}
