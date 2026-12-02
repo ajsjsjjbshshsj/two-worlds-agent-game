@@ -203,6 +203,14 @@ def both_see(pages, version):
         )
 
 
+def show_game_section(page, label):
+    tabs = page.get_by_role("navigation", name="手机游戏分区")
+    if tabs.is_visible():
+        button = tabs.get_by_role("button", name=label, exact=True)
+        button.click()
+        expect(button).to_have_attribute("aria-pressed", "true")
+
+
 def complete_signal(pages, both_see, *, rejected=None):
     keeper, observer = pages
     for version, page in enumerate(pages, 1):
@@ -218,9 +226,11 @@ def complete_signal(pages, both_see, *, rejected=None):
     emitter.locator('select[name="angle"]').select_option(label="90°")
     emitter.locator("button").click()
     both_see(4)
+    show_game_section(keeper, "设备")
     expect(
         keeper.get_by_text("发射器当前角度90°，光型steady。", exact=False)
     ).to_be_visible()
+    show_game_section(keeper, "行动")
     emitter.locator('select[name="angle"]').select_option(label="90°")
     emitter.locator('select[name="pattern"]').select_option(label="脉冲")
     emitter.locator("button").click()
