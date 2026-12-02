@@ -233,7 +233,7 @@ function discardOriginal() {
             :signal="game.snapshot.personal.lighthouse_signal"
             :role="game.snapshot.role"
             :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
-            @command="(command, args) => withFeedback(() => game.submitSignal(command, args))"
+            @command="(...args) => withFeedback(() => game.submitSignal(...args))"
           />
           <TidePanel
             v-if="game.snapshot.personal.lighthouse_tide"

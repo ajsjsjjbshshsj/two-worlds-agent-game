@@ -166,12 +166,16 @@ def finish(pages, both_see, ending, *, thorough, api):
         )
         expect(page.get_by_text("已完成，共同结局已确认")).to_be_visible()
         expect(page.get_by_role("heading", name="共同回顾")).to_be_visible()
-        expect(page.get_by_text(summary, exact=False).first).to_be_visible()
+        expect(
+            page.locator("#pane-journal").get_by_text(summary, exact=False)
+        ).to_be_visible()
         expect(page.get_by_text("末班列车已完成接车。").first).to_be_visible()
         expect(page.locator("form.game-action")).to_have_count(0)
         page.reload()
         expect(page.get_by_text("已完成，共同结局已确认")).to_be_visible()
-        expect(page.get_by_text(summary, exact=False).first).to_be_visible()
+        expect(
+            page.locator("#pane-journal").get_by_text(summary, exact=False)
+        ).to_be_visible()
     expect(train.get_by_text("站台检修记录")).to_have_count(0)
     expect(station.get_by_text("列车功率板")).to_have_count(0)
 
