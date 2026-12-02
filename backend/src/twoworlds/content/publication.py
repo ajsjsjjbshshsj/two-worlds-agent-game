@@ -45,6 +45,8 @@ Digest = Annotated[StrictStr, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 _REFERENCE = TypeAdapter(tuple[Identifier, Version])
 _REGISTRY = {"format": "twoworlds-publications-v1"}
 MAX_RELEASE_BYTES = 128 * 1024 * 1024
+FileStamp = tuple[int, int, int, int]
+ReleaseStamp = tuple[FileStamp, FileStamp]
 
 
 class MediaApproval(ContentModel):
@@ -113,6 +115,17 @@ def _reference(script_id, version):
 
 def _hash(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
+
+
+def _file_stamp(metadata: os.stat_result) -> FileStamp:
+    if not stat.S_ISREG(metadata.st_mode):
+        raise PublicationError("PUBLICATION_READ_FAILED")
+    return (
+        metadata.st_mtime_ns,
+        metadata.st_size,
+        metadata.st_ctime_ns,
+        metadata.st_ino,
+    )
 
 
 def _commit_bundle(source: Path, destination: Path) -> None:
@@ -210,7 +223,7 @@ class PublicationStore:
     def __init__(self, root: str | Path):
         self._root = canonical_root(root)
         self._releases: dict[
-            tuple[str, str], tuple[tuple[int, int, int, int], PublishedRelease]
+            tuple[str, str], tuple[ReleaseStamp, PublishedRelease]
         ] = {}
         self._release_lock = Lock()
         self._verify_registry()
@@ -249,39 +262,38 @@ class PublicationStore:
         self._verify_registry()
         return self._record(*_reference(script_id, version))
 
-    def _stamp(self, key):
+    def _stamp(self, key, parent: Path | None) -> tuple[Path, ReleaseStamp]:
         script_id, version = key
-        relative = f"{script_id}/{version}"
+        root = self._root if parent is None else parent
+        relative = f"{script_id}/{version}" if parent is None else version
+        directory = root / relative
         try:
-            seal = publication_stat(self._root, f"{relative}/release.json")
+            seal = publication_stat(root, f"{relative}/release.json")
         except FileNotFoundError:
             try:
-                publication_stat(self._root, relative)
+                publication_stat(root, relative)
             except FileNotFoundError:
                 raise PublicationError("PUBLICATION_NOT_FOUND") from None
             raise PublicationError("PUBLICATION_INTEGRITY_MISMATCH") from None
-        if not stat.S_ISREG(seal.st_mode):
-            raise PublicationError("PUBLICATION_READ_FAILED")
-        return self._root / relative, (
-            seal.st_mtime_ns,
-            seal.st_size,
-            seal.st_ctime_ns,
-            seal.st_ino,
-        )
+        try:
+            source = publication_stat(directory, f"scripts/{script_id}/{version}.json")
+        except FileNotFoundError:
+            raise PublicationError("PUBLICATION_INTEGRITY_MISMATCH") from None
+        return directory, (_file_stamp(seal), _file_stamp(source))
 
     def _record(
-        self, script_id: str, version: str, *, verify=False
+        self, script_id: str, version: str, *, verify=False, parent: Path | None = None
     ) -> PublishedRelease:
         key = (script_id, version)
         # Validate a new stamp once when synchronous HTTP/WS readers arrive together.
         with self._release_lock:
             try:
-                directory, stamp = self._stamp(key)
+                directory, stamp = self._stamp(key, parent)
                 cached = self._releases.get(key)
                 if not verify and cached is not None and cached[0] == stamp:
                     return cached[1]
                 release = self._validate(directory, *key)
-                if (directory, stamp) != self._stamp(key):
+                if (directory, stamp) != self._stamp(key, parent):
                     raise PublicationError("PUBLICATION_INTEGRITY_MISMATCH")
             except PublicationError:
                 self._releases.pop(key, None)
@@ -346,7 +358,9 @@ class PublicationStore:
                     continue
                 identifier, number = _reference(folder.name, version.name)
                 entries.append(
-                    self._record(identifier, number, verify=verify).script.metadata
+                    self._record(
+                        identifier, number, verify=verify, parent=folder
+                    ).script.metadata
                 )
         return tuple(
             sorted(
