@@ -285,6 +285,8 @@ jobs:
           uv run --locked python -m tests.starline_cutscene_browser --interrupt
       - name: Local Demo from UI registration through S03 and a backend restart
         if: matrix.storage == 'sqlite'
+        env:
+          TWOWORLDS_SHOW_UNRELEASED: 'true'
         run: |
           uv run --project backend --locked python -m twoworlds.demo_content .local-demo-content
           docker compose -p tw55-qa -f compose.demo.yml up -d --build

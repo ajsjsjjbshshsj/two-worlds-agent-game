@@ -25,7 +25,7 @@ def save_apps(save_repository_factory, published_story):
     clock = datetime(2026, 11, 15, tzinfo=timezone.utc)
     with ExitStack() as stack:
 
-        def factory(repository=None):
+        def factory(repository=None, *, show_unreleased=False):
             repo = repository if repository is not None else save_repository_factory()
             app = create_app(
                 repository=repo,
@@ -35,6 +35,7 @@ def save_apps(save_repository_factory, published_story):
                 email_sender=FakeEmailSender(),
                 verification_secret=TEST_SECRET,
                 rate_policies=RELAXED_POLICIES,
+                show_unreleased=show_unreleased,
             )
             return stack.enter_context(TestClient(app)), repo
 
@@ -66,8 +67,6 @@ def test_catalog_is_metadata_only_stably_sorted_and_drafts_hidden(save_apps):
     catalog = response.json()
     assert [(s["id"], s["content_version"]) for s in catalog] == [
         ("alpha", "1.0.0"),
-        ("lighthouse", "1.0.0"),
-        ("lighthouse", "1.2.0"),
         ("lighthouse", "1.10.0"),
     ]
     assert all(set(s) == set(type(script.metadata).model_fields) for s in catalog)
@@ -76,6 +75,27 @@ def test_catalog_is_metadata_only_stably_sorted_and_drafts_hidden(save_apps):
     assert all(asset.path not in response.text for asset in script.media)
     assert '"facts"' not in response.text and '"actions"' not in response.text
     assert "starline" not in response.text
+
+
+def test_catalog_hides_starline_preview_unless_explicitly_enabled(save_apps):
+    factory, _, publish, _ = save_apps
+    publish(identifier="starline")
+    publish(identifier="starline", version="1.2.0", source_version="1.2.0")
+    default, _ = factory()
+    preview, _ = factory(show_unreleased=True)
+    assert [
+        (s["id"], s["content_version"]) for s in default.get("/api/scripts").json()
+    ] == [
+        ("lighthouse", "1.0.0"),
+        ("starline", "1.0.0"),
+    ]
+    assert [
+        (s["id"], s["content_version"]) for s in preview.get("/api/scripts").json()
+    ] == [
+        ("lighthouse", "1.0.0"),
+        ("starline", "1.0.0"),
+        ("starline", "1.2.0"),
+    ]
 
 
 def test_create_read_list_both_roles_and_unauthorized(save_apps):

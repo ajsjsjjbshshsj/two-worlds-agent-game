@@ -155,6 +155,7 @@ def create_app(
     verification_secret: str,
     cookie_secure: bool = False,
     enable_email_account_routes: bool = True,
+    show_unreleased: bool = False,
     rate_policies=None,
     rate_max_keys=10000,
     websocket_timing: WebSocketTiming | None = None,
@@ -218,6 +219,7 @@ def create_app(
                     store,
                     narrative_limits=narrative_limits,
                     narrative_gateway=gateway,
+                    show_unreleased=show_unreleased,
                     **({"clock": clock} if clock is not None else {}),
                 )
                 yield

@@ -56,6 +56,9 @@ from twoworlds.ports.repository import (
     RepositoryError,
 )
 
+# These sealed preview versions remain addressable by existing pinned saves.
+_UNRELEASED_CATALOG_VERSIONS = {("starline", "1.1.0"), ("starline", "1.2.0")}
+
 
 class SaveError(RuntimeError):
     def __init__(self, code: str):
@@ -149,9 +152,11 @@ class SaveService:
         narrative_provider: NarrativeProvider | None = None,
         narrative_limits: NarrativeLimits = NarrativeLimits(),
         narrative_gateway: NarrativeGateway | None = None,
+        show_unreleased: bool = False,
     ):
         self._repository = repository
         self._publications = publication_store
+        self._show_unreleased = show_unreleased
         self._clock = clock
         provider = (
             narrative_provider
@@ -179,7 +184,15 @@ class SaveService:
 
     @_fail_safely
     def catalog(self) -> tuple[ScriptMetadata, ...]:
-        return self._publications.catalog()
+        versions = self._publications.catalog()
+        if self._show_unreleased:
+            return versions
+        current = {
+            item.id: item
+            for item in versions
+            if (item.id, item.content_version) not in _UNRELEASED_CATALOG_VERSIONS
+        }
+        return tuple(current.values())
 
     @_fail_safely
     def create_save(self, actor_id, pair_id, script_id, script_version) -> SaveSnapshot:

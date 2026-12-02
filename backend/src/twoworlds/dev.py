@@ -69,6 +69,8 @@ def create_dev_app(environ: Mapping[str, str] | None = None, *, publication_stor
             email_sender=sender,
             verification_secret=secret,
             cookie_secure=secure,
+            show_unreleased=env.get("TWOWORLDS_SHOW_UNRELEASED", "").lower()
+            in {"1", "true"},
         )
     except Exception:
         if repository is not None:

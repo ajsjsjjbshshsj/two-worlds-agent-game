@@ -33,6 +33,7 @@ def benchmark(root, count):
         starline_survey_content=True,
     )
     samples = {}
+    env["TWOWORLDS_SHOW_UNRELEASED"] = "true"
     with (
         (root / "console.log").open("wb") as log,
         httpx.Client(base_url=address, timeout=30, trust_env=False) as client,

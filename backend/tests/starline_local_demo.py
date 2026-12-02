@@ -118,6 +118,7 @@ def native(scenario=play):
             TWOWORLDS_ALLOWED_ORIGINS=ui,
             TWOWORLDS_EMAIL_MODE="console",
             TWOWORLDS_AI_MODE="demo",
+            TWOWORLDS_SHOW_UNRELEASED="true",
             TWOWORLDS_VERIFICATION_SECRET=os.urandom(32).hex(),
         )
 
