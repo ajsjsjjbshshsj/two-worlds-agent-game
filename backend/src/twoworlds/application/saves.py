@@ -58,6 +58,8 @@ from twoworlds.ports.repository import (
 
 # These sealed preview versions remain addressable by existing pinned saves.
 _UNRELEASED_CATALOG_VERSIONS = {("starline", "1.1.0"), ("starline", "1.2.0")}
+# Public run-time estimates are editorial metadata. Do not rewrite sealed versions.
+_CATALOG_ESTIMATES = {("lighthouse", "1.0.0"): 10, ("starline", "1.0.0"): 10}
 
 
 class SaveError(RuntimeError):
@@ -184,7 +186,13 @@ class SaveService:
 
     @_fail_safely
     def catalog(self) -> tuple[ScriptMetadata, ...]:
-        versions = self._publications.catalog()
+        versions = tuple(
+            item.model_copy(update={"estimated_minutes": estimate})
+            if (estimate := _CATALOG_ESTIMATES.get((item.id, item.content_version)))
+            is not None
+            else item
+            for item in self._publications.catalog()
+        )
         if self._show_unreleased:
             return versions
         current = {
