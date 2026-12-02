@@ -64,11 +64,6 @@ const choices: Record<string, string> = {
   near_anchor: '近端锚点',
   far_edge: '远侧边缘',
   bridge_anchor: '桥接锚点',
-  a_maintenance_log: '维护日志',
-  b_sea_chart: '海图',
-  a_clock_gears: '时钟齿轮',
-  a_station_log: '站务记录',
-  b_power_board: '功率板',
 }
 const actions: Record<string, string> = {
   inspect: '检查物件',
@@ -102,6 +97,21 @@ export function localizedLabel(names: Record<string, string>, id: string, fallba
 
 export const fieldLabel = (id: string) => localizedLabel(fields, id, '参数')
 export const actionLabel = (id: string) => localizedLabel(actions, id, '执行行动')
+export function parameterChoiceLabel(
+  field: string,
+  choice: ParameterValue,
+  index: number,
+  clues: readonly { id: string; text: string }[] = [],
+) {
+  if (field === 'clue_id') {
+    const clue = clues.find(({ id }) => id === choice)
+    if (clue) return clue.text
+    if (import.meta.env.DEV) console.warn('分享选项缺少个人线索', choice)
+    return `线索 ${index + 1}`
+  }
+  return choiceLabel(field, choice, `选项 ${index + 1}`)
+}
+
 export function choiceLabel(field: string, choice: ParameterValue, fallback = '未知状态') {
   if (choice === null) return '未设置'
   if (typeof choice === 'boolean') return choice ? '开启' : '关闭'

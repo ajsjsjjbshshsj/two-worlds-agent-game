@@ -257,6 +257,7 @@ function discardOriginal() {
           />
 
           <ActionPanel
+            :clues="game.snapshot.personal.clues"
             id="game-actions"
             tabindex="-1"
             v-if="!game.snapshot.completed"

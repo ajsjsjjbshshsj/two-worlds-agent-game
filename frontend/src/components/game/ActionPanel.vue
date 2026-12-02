@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { reactive, watch } from 'vue'
 import { validParameter, type Action, type ParameterValue } from '../../types/game'
-import { actionLabel, choiceLabel, fieldLabel } from './game-labels'
-const props = defineProps<{ actions: Action[]; disabled: boolean; busy?: boolean }>(),
+import { actionLabel, fieldLabel, parameterChoiceLabel } from './game-labels'
+const props = defineProps<{
+    actions: Action[]
+    disabled: boolean
+    busy?: boolean
+    clues?: readonly { id: string; text: string }[]
+  }>(),
   emit = defineEmits<{ command: [id: string, args: Record<string, unknown>] }>()
 const drafts = reactive<Record<string, Record<string, ParameterValue>>>({})
 watch(
@@ -62,7 +67,7 @@ function send(a: Action) {
             :value="index"
             :data-choice="String(choice)"
           >
-            {{ choiceLabel(p.id, choice, '选项 ' + (index + 1)) }}
+            {{ parameterChoiceLabel(p.id, choice, index, clues) }}
           </option></select
         ><input
           v-else-if="p.value_type === 'boolean'"

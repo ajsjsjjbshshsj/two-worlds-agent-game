@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { actionLabel, choiceLabel, fieldLabel } from '../src/components/game/game-labels'
+import {
+  actionLabel,
+  choiceLabel,
+  fieldLabel,
+  parameterChoiceLabel,
+} from '../src/components/game/game-labels'
 import { deviceLabel } from '../src/components/game/device-labels'
 import { roleName, sceneLabel, storyTitle } from '../src/components/game/story-labels'
 import type { Scalar } from '../src/types/game'
@@ -13,7 +18,7 @@ interface Script {
   scenes: { id: string; title: string }[]
   actions: { kind: string; parameters?: Field[] }[]
   devices: { id: string; fields: Field[] }[]
-  clues: { id: string; shareable: boolean }[]
+  clues: { id: string; shareable: boolean; text: string }[]
 }
 const stories = import.meta.glob<Script>('../../backend/src/twoworlds/content/scripts/*/*.json', {
   eager: true,
@@ -47,7 +52,7 @@ describe('published-schema UI labels', () => {
         for (const field of device.fields) checks(field)
       }
       for (const clue of script.clues.filter(({ shareable }) => shareable)) {
-        expect(choiceLabel('clue_id', clue.id)).not.toBe('未知状态')
+        expect(parameterChoiceLabel('clue_id', clue.id, 0, [clue])).toBe(clue.text)
       }
     })
   }

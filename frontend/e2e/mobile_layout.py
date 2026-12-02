@@ -301,6 +301,12 @@ def run():
                         hotspot = page.locator(".device-hotspot").first
                         hotspot.tap() if width < 1024 else hotspot.click()
                         expect(page.locator(".confirmed-device").first).to_be_focused()
+                        assert (
+                            page.locator(".confirmed-device").first.evaluate(
+                                "el => getComputedStyle(el).outlineStyle"
+                            )
+                            != "none"
+                        )
                         if width <= 760:
                             nav = page.get_by_role("navigation", name="手机游戏分区")
                             expect(
@@ -310,19 +316,14 @@ def run():
                             nav.get_by_role("button", name="线索").click()
                             expect(page.locator("#pane-clues")).to_be_visible()
                             expect(page.locator("#pane-devices")).to_be_hidden()
-                        assert (
-                            page.locator(".confirmed-device").first.evaluate(
-                                "el => getComputedStyle(el).outlineStyle"
-                            )
-                            != "none"
-                        )
                         page.get_by_role("link", name="行动", exact=True).click()
                         action = page.locator("#game-actions")
-                        assert (
-                            action.bounding_box()["y"]
-                            < page.locator("#game-information").bounding_box()["y"]
-                            or width >= 768
-                        )
+                        if width <= 760:
+                            expect(
+                                nav.get_by_role("button", name="行动")
+                            ).to_have_attribute("aria-pressed", "true")
+                            expect(page.locator("#pane-clues")).to_be_hidden()
+                        expect(action).to_be_visible()
                         expect(action.locator("button").first).to_be_enabled()
                     page.get_by_text("声音与字幕设置", exact=True).click()
                     page.locator("input[type=range]").first.fill("0.25")

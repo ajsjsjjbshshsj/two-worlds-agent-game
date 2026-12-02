@@ -7,7 +7,6 @@ Set CHROMIUM_PATH to use a system Chromium instead of Playwright's installation.
 from contextlib import contextmanager
 import json
 import os
-import re
 from pathlib import Path
 import socket
 import subprocess
@@ -199,8 +198,8 @@ def disconnect(page, websocket):
 
 def both_see(pages, version):
     for page in pages:
-        expect(page.locator('[data-test="save-entry"]')).to_contain_text(
-            re.compile(rf"进度\s+{version}\b"), timeout=10_000
+        expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+            "data-version", str(version), timeout=10_000
         )
 
 
