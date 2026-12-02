@@ -21,7 +21,16 @@ Windows 原生 Chrome 158.0.8127.38 和 Edge 158.0.4370.45，ANGLE/D3D11 实际�
 
 播放器测量可在下述 SQLite 轨迹上设置 `TW_MEDIA_PROFILE` 和 `TW_MEDIA_SAMPLE_FILE`。依次使用 `pc-high`、`pc-standard`、`mobile-standard`、`mobile-low`，两个玩家窗口均采用选定的视口和 DPR。记录导航后的第一个已启用行动、可见页面 RAF 间隔、观察到的 WebM 网络字节、解码错误和 CDP JS 堆差。每秒和离页时向测试进程发送汇总，不导出任何 URL、字幕、账号、角色线索或存档标识。背景标签不纳入可见 RAF。网络失败、人工模拟拒绝下载与浏览器解码器报错分开判读。无解码错误不能证明所有手机解码成功。
 
-复现独显基准时先从 frontend 启动 Vite，然后设置 `LAYOUT_BASE_URL` 为实际本地端口，指定 `CHROMIUM_PATH`、`STARLINE_NATIVE_GL=1`、`STARLINE_FULL_MATRIX=1`、`SAMPLE_SECONDS=15`、`STARLINE_RESULTS`。从根运行 `backend/.venv/Scripts/python.exe frontend/e2e/starline_3d.py`；以原始 JSON 的 adapter 判断是否真正使用独显。播放器轨迹分别从 backend 运行 `uv run --locked python -m tests.starline_cutscene_browser` 和 `uv run --locked python -m tests.lighthouse_cutscene_browser`。
+使用 Windows 原生 Chrome 158.0.8127.38 对灯塔 1.2.0（A/B 双结局，含页面切档与返回）及星轨 1.2.0（A/B 到 `boarding`）在 4 档视口预设下完成 24 条实际玩家页面采样（[玩家页面采样原始记录](pc-player.json)；其中 `mobile-standard` 与 `mobile-low` 为桌面视口和 DPR 模拟，不替代真机验收）：
+
+|视口预设|样本数（灯塔4+星轨2）|首次可操作 ms|页面 RAF p95 ms|平均页面 RAF FPS|灯塔 / 星轨 WebM 传输字节|CDP JS 堆变化 MiB|解码 / 响应后失败|
+|---|---:|---:|---:|---:|---|---:|---:|
+|pc-high (1440×900, DPR 2)|6|389.0–712.7|3.5–6.5|278.1–293.7|灯塔 0 / 5,376；星轨 0 / 8,401|6.86–13.50|0 / 0|
+|pc-standard (1280×800, DPR 1.5)|6|387.6–568.3|3.5–6.5|281.4–291.6|灯塔 0 / 5,376；星轨 0 / 8,401|7.31–11.70|0 / 0|
+|mobile-standard (430×932, DPR 1.25 模拟)|6|401.8–652.9|3.5–6.5|282.3–292.7|灯塔 0 / 5,376；星轨 0 / 8,401|6.79–13.32|0 / 0|
+|mobile-low (375×667, DPR 1 模拟)|6|395.9–543.8|3.5–6.6|278.7–291.1|灯塔 0 / 5,376；星轨 0 / 8,401|6.77–11.69|0 / 0|
+
+注：灯塔 B 侧在 `guide_now` 路径采用 `reduced-motion` 静态降级、在 `wait_tide` 路径人工中止视频下载测试静帧回退，星轨 B 侧采用 `reduced-motion` 静态海报，故三处观察到的 WebM 传输字节为 `0`。复现独显基准时先从 frontend 启动 Vite，然后设置 `LAYOUT_BASE_URL` 为实际本地端口，指定 `CHROMIUM_PATH`、`STARLINE_NATIVE_GL=1`、`STARLINE_FULL_MATRIX=1`、`SAMPLE_SECONDS=15`、`STARLINE_RESULTS`。从根运行 `backend/.venv/Scripts/python.exe frontend/e2e/starline_3d.py`；以原始 JSON 的 adapter 判断是否真正使用独显。播放器轨迹分别从 backend 运行 `uv run --locked python -m tests.starline_cutscene_browser` 和 `uv run --locked python -m tests.lighthouse_cutscene_browser`。
 
 ## 两份真机记录
 

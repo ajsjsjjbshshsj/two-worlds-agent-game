@@ -180,15 +180,21 @@ def disconnect(page, websocket):
     # Chromium can emit socketerror before close when network is disabled.
     closed = []
     websocket.on("close", lambda _: closed.append(True))
+    if websocket.is_closed():
+        closed.append(True)
+    page.bring_to_front()
     page.context.set_offline(True)
     page.wait_for_function("navigator.onLine === false")
     # Network emulation can leave an existing WebSocket open. Notify the app
-    # after Chromium is offline, as in the live 3D flow, then require real close.
+    # after Chromium is offline, as in the live 3D flow, then wait for close.
     page.evaluate("window.dispatchEvent(new Event('offline'))")
+    expect(page.get_by_text("实时连接已中断，正在等待重新同步。")).to_be_visible()
     deadline = monotonic() + 8
-    while not closed and monotonic() < deadline:
+    while not closed and not websocket.is_closed() and monotonic() < deadline:
         page.wait_for_timeout(25)
-    assert closed and websocket.is_closed(), "the original WebSocket did not close"
+    # While network emulation is offline, Chromium can hold an already-closed JS
+    # WebSocket in CLOSING until packets resume; callers verify final closure then.
+    return bool(closed or websocket.is_closed())
 
 
 def both_see(pages, version):

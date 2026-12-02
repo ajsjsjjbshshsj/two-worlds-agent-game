@@ -1,5 +1,7 @@
 """Play Starline S02 with two isolated Chromium sessions and real SQLite."""
 
+from time import monotonic
+
 from playwright.sync_api import expect
 
 from tests.lighthouse_signal_browser import disconnect, game_pages, serve
@@ -51,12 +53,19 @@ def play(root, api, ui):
         old_socket = existing.value
         both_see(6)
         origin = station.evaluate("performance.timeOrigin")
-        disconnect(station, old_socket)
+        closed_offline = disconnect(station, old_socket)
         sample.click()
         expect(train_panel.get_by_text("轨道回声已复核", exact=True)).to_be_visible()
         expect(station_panel.get_by_text("轨道回声已复核", exact=True)).to_have_count(0)
         with station.expect_websocket(predicate=lambda ws: "/api/ws/saves/" in ws.url):
             station.context.set_offline(False)
+            station.wait_for_function("navigator.onLine === true", polling=100)
+            station.evaluate("window.dispatchEvent(new Event('online'))")
+        if not closed_offline:
+            deadline = monotonic() + 5
+            while not old_socket.is_closed() and monotonic() < deadline:
+                station.wait_for_timeout(25)
+        assert old_socket.is_closed(), "the original WebSocket did not close"
         both_see(7)
         assert station.evaluate("performance.timeOrigin") == origin
         for page, panel in ((station, station_panel), (train, train_panel)):

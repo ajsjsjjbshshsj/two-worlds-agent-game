@@ -9,7 +9,7 @@
 |资产组|实际交付物及来源|公开发行决定|
 |---|---|---|
 |星轨站台 A、驾驶室 B|2 份 GLB、4 个 Blender 工程、6 张源贴图。实物哈希逐条匹配美术源清单，保留 v001/v002、导出脚本与作者记录|许可证限定内部评审。提交源工程证明来源，商业发行授权待权利人签署|
-|星轨接轨、灯塔扫光|各一段 320×180、24 fps、3 秒无声 VP9 和一张首帧 PNG。WebM 分别为 8,066 字节和 4,914 字节，精确数见台账。查阅源报告，并分别按每秒四帧检查全片缩略图。画面为钢轨、灯光和塔影，均无字幕轨、音轨或观察值|可在内部前端作为可下载的公共样片；正式发行前须审定片源、海报及授权，可选择重制|
+|星轨接轨、灯塔扫光|各一段 320×180、24 fps、3 秒无声 VP9 和一张首帧 PNG。WebM 分别为 8,066 字节和 4,914 字节，精确数见台账。查阅源报告，解码查看两片全部 144 帧及两张海报。画面为钢轨、灯光和塔影，均无字幕轨、音轨或观察值|可在内部前端作为可下载的公共样片；正式发行前须审定片源、海报及授权，可选择重制|
 |灯塔角色静帧、扫描音及其他媒体|28 个内容声明。双浏览器用临时发布包；其中 `scan_ready` 是 B 在 repair 的授权音，实测夹具为 204 字节、0.01 秒单声道 PCM 静音|全部仅限测试，须替换并分别核实音效、旁白和图片权利|
 |星轨背景、接轨等媒体|25 个内容声明。测试图为 1×1 PNG，测试音为 WAV。目录记录夹具实测大小、哈希及声明人群；正式文件尚缺|全部仅限测试，正式文件、作者及授权待补|
 
@@ -32,6 +32,17 @@
 |美术|源工程与指纹、电影样片逐段检查、既有 A/B 横竖构图截图、静帧替代|待签。分别确认视角一致性、竖屏裁切、低档可读性，逐行补齐权利证明和正式导出物|
 |玩法|灯塔两个 v28 结局，星轨 S03 v23、跨角色媒体拒绝、切档恢复及旧版完整轨迹|待签。负责人须验看两角色可读性与谜题保密，确认星轨 1.2.0 的后续可达流程|
 |QA|[四档预算与手机记录](performance.md)、SQLite/Mongo 同轨迹、真实浏览器资源回收、PR 检查|待签。两类手机各完成十分钟、记录帧时及后台恢复，复核超目标窗口和正式片源|
+
+## 本机执行记录
+
+|执行|结果|
+|---|---|
+|frontend 的 `npm run typecheck`、`npm run test:unit`、`npm run build`、`npm run format:check`|通过。34 个测试文件、577 项单测，默认生产构建包含两段可公开下载的技术样片|
+|backend 的 `python -m tests.lighthouse_cutscene_browser --storage sqlite` / `--storage mongo`|Windows Edge/Chrome + SQLite、Windows Chrome + MongoDB 8.0.34（及 CI Mongo 7.0.48），各通过两个 v28 结局；Mongo 使用回环地址和一次性专库|
+|backend 的 `starline_cutscene_browser`（含 `--interrupt`）、`starline_survey_browser`、`starline_echo_browser` 与 4 档玩家页面采样|Windows Chrome + SQLite 通过；[玩家页面采样](pc-player.json) 24 条覆盖 4 档视口模拟、首操作、页面 RAF 与视频下载零报错|
+|frontend 的 `e2e/t16_dual_browser.py`、`e2e/pwa_cache.py`|Chrome + SQLite 旧版 17 项综合检查通过；Edge 真实 worker 与 Cache Storage 检查通过|
+|`python -m tests.performance_asset_audit`|正式发布目录与草稿文件状态、69 行指纹、两条纯视频流、构建包实物及 SW 预缓存白名单通过|
+|Ruff 与 Git|源码、后端测试及前端 Python 采样脚本共 188 个文件通过 Ruff lint / format，`git diff --check` 通过|
 
 ## 阅读与复验
 

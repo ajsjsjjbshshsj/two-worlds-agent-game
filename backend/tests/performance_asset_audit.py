@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 import wave
 
 from tests.save_support import make_publications
+from twoworlds.content.packaged import PackagedContent
 
 ROOT = Path(__file__).resolve().parents[2]
 ART = ROOT / "frontend/src/3d/assets"
@@ -72,6 +73,8 @@ def measure(path):
 def inventory(temp):
     rows = []
     reviewed_public = set()
+    packaged = PackagedContent(ROOT / "backend/src/twoworlds/content")
+    published = {(meta.id, meta.content_version) for meta in packaged.catalog()}
     for entry in json.loads(SOURCE.read_text("utf-8"))["assets"]:
         path = ROOT / entry["file"]
         metrics = measure(path)
@@ -97,11 +100,19 @@ def inventory(temp):
             )
         )
     _, publish = make_publications(temp)
-    for story, clip, scenes in (
-        ("lighthouse", "lighthouse", "repair/decision"),
-        ("starline", "track", "boarding"),
+    for story, clip, video_scenes, poster_scenes in (
+        (
+            "lighthouse",
+            "lighthouse",
+            "repair/decision",
+            "calibration/repair/decision/completed",
+        ),
+        ("starline", "track", "survey (preview)/boarding", "boarding"),
     ):
-        for suffix in ("-study.webm", "-study-poster.png"):
+        for suffix, scenes in (
+            ("-study.webm", video_scenes),
+            ("-study-poster.png", poster_scenes),
+        ):
             path = ART / (clip + suffix)
             reviewed_public.add(path)
             rows.append(
@@ -122,6 +133,11 @@ def inventory(temp):
             )
 
         source = ROOT / f"backend/src/twoworlds/content/scripts/{story}/{VERSION}.json"
+        # A new delivery needs its own byte and rights review before this ledger can describe it.
+        assert (story, VERSION) not in published, "Review newly published media"
+        assert not any(
+            item.file_present for item in packaged.audit_draft(story, VERSION)
+        ), "Review newly supplied draft media"
         publish(identifier=story, version=VERSION, source_version=VERSION)
         for item in json.loads(source.read_text("utf-8"))["media"]:
             extension = "png" if item["kind"] == "image" else "wav"
