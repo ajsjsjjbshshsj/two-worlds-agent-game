@@ -109,6 +109,8 @@ def test_production_mode_succeeds_with_mongo(production_env, mongo_database):
         assert res.status_code == 200
         assert res.json() == []
         assert client.get("/health/ready").json() == {"status": "ok"}
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert client.get(path).status_code == 404
 
 
 def test_production_mode_rejects_invalid_ai_mode(production_env):
@@ -174,6 +176,9 @@ def test_demo_mode_succeeds_with_sqlite_and_persists(tmp_path):
         res = client.get("/api/scripts")
         assert res.status_code == 200
         assert res.json() == []
+        assert client.get("/docs").is_success
+        assert client.get("/redoc").is_success
+        assert client.get("/openapi.json").json()["openapi"]
     assert db_path.exists()
 
 

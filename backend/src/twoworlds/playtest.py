@@ -257,6 +257,7 @@ def create_playtest_app(
             verification_secret=secret,
             cookie_secure=True,
             enable_email_account_routes=False,
+            api_docs=False,
         )
     except Exception:
         repository.close()

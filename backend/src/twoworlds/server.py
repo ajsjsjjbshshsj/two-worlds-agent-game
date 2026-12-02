@@ -193,6 +193,7 @@ def create_server_app(
             email_sender=sender,
             verification_secret=secret,
             cookie_secure=secure,
+            api_docs=False,
             show_unreleased=env.get("TWOWORLDS_SHOW_UNRELEASED", "").lower()
             in {"1", "true"},
         )
