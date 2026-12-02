@@ -301,6 +301,15 @@ def run():
                         hotspot = page.locator(".device-hotspot").first
                         hotspot.tap() if width < 1024 else hotspot.click()
                         expect(page.locator(".confirmed-device").first).to_be_focused()
+                        if width <= 760:
+                            nav = page.get_by_role("navigation", name="手机游戏分区")
+                            expect(
+                                nav.get_by_role("button", name="设备")
+                            ).to_have_attribute("aria-pressed", "true")
+                            expect(page.locator("#pane-actions")).to_be_hidden()
+                            nav.get_by_role("button", name="线索").click()
+                            expect(page.locator("#pane-clues")).to_be_visible()
+                            expect(page.locator("#pane-devices")).to_be_hidden()
                         assert (
                             page.locator(".confirmed-device").first.evaluate(
                                 "el => getComputedStyle(el).outlineStyle"

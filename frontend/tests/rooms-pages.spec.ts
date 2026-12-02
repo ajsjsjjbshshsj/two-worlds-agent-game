@@ -202,7 +202,8 @@ it('matches per-story progress and continues original version instead of creatin
   await wrapper.get('[data-test=continue-save]').trigger('click')
   await flushPromises()
   expect(router.currentRoute.value.path).toBe('/saves/save_one')
-  expect(wrapper.text()).toContain('T11')
+  expect(wrapper.get('[data-test=save-entry]').text()).toContain('第 7 步')
+  expect(wrapper.text()).not.toContain('T11.2 原型')
   expect(
     fetch.mock.calls.some(([url, options]) => url === '/api/saves' && options?.method === 'POST'),
   ).toBe(false)
@@ -214,7 +215,7 @@ it('shows completed archives and waiting rooms cannot create a save', async () =
     member_count: 1,
   })
   const { wrapper } = await page('/pairs/pair_one/library')
-  expect(wrapper.text()).toContain('已完成')
+  expect(wrapper.text()).toContain('已通关')
   expect(wrapper.get('[data-test=start-save]').attributes('disabled')).toBeDefined()
   expect(wrapper.text()).toContain('等待搭档')
 })

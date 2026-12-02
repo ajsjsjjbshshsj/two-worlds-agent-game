@@ -2,7 +2,7 @@
 import { reactive, watch } from 'vue'
 import { validParameter, type Action, type ParameterValue } from '../../types/game'
 import { actionLabel, choiceLabel, fieldLabel } from './game-labels'
-const props = defineProps<{ actions: Action[]; disabled: boolean }>(),
+const props = defineProps<{ actions: Action[]; disabled: boolean; busy?: boolean }>(),
   emit = defineEmits<{ command: [id: string, args: Record<string, unknown>] }>()
 const drafts = reactive<Record<string, Record<string, ParameterValue>>>({})
 watch(
@@ -97,7 +97,7 @@ function send(a: Action) {
         type="submit"
         :disabled="disabled || !a.parameters.every((p) => validParameter(p, drafts[a.id]?.[p.id]))"
       >
-        确认 {{ actionLabel(a.kind) }}
+        {{ busy ? '正在提交…' : '确认 ' + actionLabel(a.kind) }}
       </button>
     </form>
   </section>
