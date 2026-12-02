@@ -63,10 +63,18 @@ def connected(settings, mongo):
 
 
 @pytest.fixture
-def paths(tmp_path):
-    source = tmp_path / "approved.json"
+def credential_root():
+    # The CLI intentionally rejects Git worktrees, even when pytest puts its
+    # ordinary tmp_path under an ignored directory in this checkout.
+    with TemporaryDirectory(prefix="tw-provision-credentials-") as directory:
+        yield Path(directory).resolve()
+
+
+@pytest.fixture
+def paths(credential_root):
+    source = credential_root / "approved.json"
     source.write_text('["couple-01-a"]', encoding="utf-8")
-    output_dir = tmp_path / "private"
+    output_dir = credential_root / "private"
     output_dir.mkdir(mode=0o700)
     return source, output_dir / "credentials.jsonl"
 
@@ -91,8 +99,10 @@ def invoke(paths):
     return cli.main([str(path) for path in paths])
 
 
-def test_empty_git_directory_does_not_mark_ancestors_as_repository(paths, tmp_path):
-    (tmp_path / ".git").mkdir()
+def test_empty_git_directory_does_not_mark_ancestors_as_repository(
+    paths, credential_root
+):
+    (credential_root / ".git").mkdir()
     with cli._output_directory(paths[1]) as (_, filename):
         assert filename == paths[1].name
 
@@ -309,41 +319,44 @@ def test_reuses_authentication_probe_on_real_noauth_server(
     ],
 )
 def test_output_safety_rejects_before_any_account_write(
-    case, paths, tmp_path, monkeypatch
+    case, paths, credential_root, monkeypatch
 ):
     source, output = paths
-    sentinel = tmp_path / "untouched"
+    sentinel = credential_root / "untouched"
     sentinel.write_bytes(b"sentinel")
     if case == "exists":
         output.write_bytes(b"existing")
     if case == "symlink":
         output.symlink_to(sentinel)
     if case == "broken-link":
-        output.symlink_to(tmp_path / "not-created")
+        output.symlink_to(credential_root / "not-created")
     if case == "linked-parent":
-        parent = tmp_path / "linked"
+        parent = credential_root / "linked"
         parent.symlink_to(output.parent, target_is_directory=True)
         output = parent / output.name
     if case == "open-parent":
         output.parent.chmod(0o750)
     if case == "git-tree":
-        (tmp_path / ".git").write_text("gitdir: worktree-metadata")
+        (credential_root / ".git").write_text("gitdir: worktree-metadata")
     if case == "git-metadata":
-        git = tmp_path / ".git"
+        git = credential_root / ".git"
         git.mkdir()
         (git / "HEAD").write_text("ref: refs/heads/main")
     if case == "git-dir":
-        (tmp_path / "HEAD").write_text("ref: refs/heads/main")
-        (tmp_path / "refs").mkdir()
-        (tmp_path / "objects").mkdir()
+        (credential_root / "HEAD").write_text("ref: refs/heads/main")
+        (credential_root / "refs").mkdir()
+        (credential_root / "objects").mkdir()
     monkeypatch.setattr(cli, "open_playtest_repository", forbidden)
     assert invoke((source, output)) == 1
     assert sentinel.read_bytes() == b"sentinel"
     if case == "exists":
         assert output.read_bytes() == b"existing"
     else:
-        assert not (tmp_path / "private" / output.name).exists() or output.is_symlink()
-        assert not (tmp_path / "not-created").exists()
+        assert (
+            not (credential_root / "private" / output.name).exists()
+            or output.is_symlink()
+        )
+        assert not (credential_root / "not-created").exists()
 
 
 def test_exclusive_open_rechecks_after_preflight(connected, paths, mongo, monkeypatch):
