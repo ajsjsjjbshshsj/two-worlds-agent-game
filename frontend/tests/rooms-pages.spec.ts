@@ -45,6 +45,11 @@ function responses({
     if (url.startsWith('/api/saves?')) return json(saves)
     if (url === '/api/saves') return json(snapshot)
     if (url === '/api/saves/save_one') return json(snapshot)
+    if (url === '/api/saves/save_one/replay') {
+      const { script_version } = JSON.parse(String(options?.body))
+      return json({ ...snapshot, id: 'replay_one', version: 0, script_version })
+    }
+    if (url === '/api/saves/replay_one') return json({ ...snapshot, id: 'replay_one' })
     throw Error('Unexpected test request')
   })
   vi.stubGlobal('fetch', fetch)
@@ -218,4 +223,22 @@ it('shows completed archives and waiting rooms cannot create a save', async () =
   expect(wrapper.text()).toContain('已通关')
   expect(wrapper.get('[data-test=start-save]').attributes('disabled')).toBeDefined()
   expect(wrapper.text()).toContain('等待搭档')
+})
+
+it('groups editions in one card and opens a new version from the completed save', async () => {
+  const fetch = responses({
+    catalog: [script, { ...script, content_version: '1.0.0' }],
+    saves: [{ ...summary, completed: true }],
+  })
+  const { wrapper, router } = await page('/pairs/pair_one/library')
+  const card = wrapper.get('[data-test=script-card]')
+  expect(wrapper.findAll('[data-test=script-card]')).toHaveLength(1)
+  expect(card.findAll('option').map((option) => option.text())).toEqual(['2.0.0', '1.0.0'])
+  expect(card.get('[data-test=replay-save]').text()).toBe('重新开始')
+  await card.get('[data-test=upgrade-save]').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe('/saves/replay_one')
+  expect(fetch.mock.calls.find(([path]) => path === '/api/saves/save_one/replay')?.[1]?.body).toBe(
+    '{"script_version":"2.0.0"}',
+  )
 })

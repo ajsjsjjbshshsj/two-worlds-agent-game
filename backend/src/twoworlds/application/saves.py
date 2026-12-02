@@ -68,6 +68,7 @@ class SaveError(RuntimeError):
         super().__init__(
             {
                 "SAVE_NOT_FOUND": "存档不存在或无法访问。",
+                "SAVE_NOT_COMPLETED": "通关后才可以重新开始。",
                 "MEDIA_NOT_FOUND": "媒体不存在或当前无法访问。",
                 "SCRIPT_NOT_FOUND": "指定的已发布剧本版本不存在。",
                 "SCRIPT_VERSION_CONFLICT": "已有存档绑定另一内容版本。",
@@ -205,6 +206,20 @@ class SaveService:
     @_fail_safely
     def create_save(self, actor_id, pair_id, script_id, script_version) -> SaveSnapshot:
         pair, role = self._role(actor_id, pair_id)
+        return self._create_save(pair, role, script_id, script_version)
+
+    @_fail_safely
+    def replay(self, actor_id, save_id, script_version) -> SaveSnapshot:
+        original, pair, role = self._authorized_save(actor_id, save_id)
+        if not original.state.completed:
+            raise SaveError("SAVE_NOT_COMPLETED")
+        return self._create_save(
+            pair, role, original.script_id, script_version, replay_of=original.id
+        )
+
+    def _create_save(
+        self, pair, role, script_id, script_version, *, replay_of=None
+    ) -> SaveSnapshot:
         script = self._publications.load(script_id, script_version)
         state = create_initial_state(script)
         try:
@@ -215,8 +230,8 @@ class SaveService:
             raise SaveError("CLOCK_ERROR")
         for _ in range(8):
             candidate = SaveRecord(
-                id="save_" + secrets.token_hex(16),
-                pair_id=pair_id,
+                id=("replay_" if replay_of else "save_") + secrets.token_hex(16),
+                pair_id=pair.id,
                 script_id=script_id,
                 script_version=script_version,
                 version=0,
@@ -227,6 +242,7 @@ class SaveService:
                 ),
                 created_at=now,
                 updated_at=now,
+                replay_of=replay_of,
             )
             try:
                 # The repository, not a check-then-insert in this service, decides

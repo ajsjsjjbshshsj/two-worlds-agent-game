@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch, onBeforeUnmount } from 'vue'
+import { computed, reactive, watch, onBeforeUnmount } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import SpaceShell from '../components/SpaceShell.vue'
 import { usePairsStore } from '../stores/pairs'
@@ -13,16 +13,22 @@ const pairs = usePairsStore(),
 const pairId = computed(() => String(route.params.pairId)),
   pair = computed(() => pairs.pairs.find((p) => p.id === pairId.value))
 const difficulties = { easy: '轻松', medium: '适中', hard: '挑战' }
+const selection = reactive<Record<string, string>>({})
 watch(
   pairId,
   async (id) => {
+    for (const key of Object.keys(selection)) delete selection[key]
     await Promise.all([pairs.load(), library.load(id)])
   },
   { immediate: true },
 )
 onBeforeUnmount(() => library.reset())
-async function open(id: string, version?: string) {
-  const saveId = await library.open(id, version)
+async function open(id: string, version?: string, archive?: string) {
+  const saveId = await library.open(id, version, archive)
+  if (saveId) void router.push('/saves/' + saveId)
+}
+async function replay(id: string, version: string) {
+  const saveId = await library.replay(id, version)
   if (saveId) void router.push('/saves/' + saveId)
 }
 </script>
@@ -48,14 +54,21 @@ async function open(id: string, version?: string) {
       {{ library.error?.message || pairs.error?.message }}
     </p>
     <p v-if="library.loading || pairs.loading" role="status">正在读取已发布故事与本房间进度…</p>
-    <template v-else-if="!library.error && !pairs.error"
+    <section
+      v-if="library.loading && !library.scripts.length"
+      class="script-grid"
+      aria-hidden="true"
+    >
+      <div v-for="slot in 2" :key="slot" class="script-card library-skeleton" />
+    </section>
+    <template v-else-if="library.scripts.length || (!library.error && !pairs.error)"
       ><p v-if="!library.cards.length" class="empty-state" data-test="empty-catalog">
         暂时没有已发布剧本。内容准备与审核完成后，会出现在这里。你的房间仍已保留。
       </p>
       <div class="script-grid">
         <article
           v-for="card in library.cards"
-          :key="card.script.id + '@' + card.script.content_version"
+          :key="card.script.id"
           class="script-card"
           data-test="script-card"
         >
@@ -68,6 +81,22 @@ async function open(id: string, version?: string) {
             </p>
             <h2>{{ card.script.title }}</h2>
             <p>{{ card.script.summary }}</p>
+            <label v-if="card.editions.length > 1">
+              内容版本
+              <select
+                :value="selection[card.script.id] ?? card.script.content_version"
+                :disabled="library.busy"
+                @change="selection[card.script.id] = ($event.target as HTMLSelectElement).value"
+              >
+                <option
+                  v-for="edition in card.editions"
+                  :key="edition.content_version"
+                  :value="edition.content_version"
+                >
+                  {{ edition.content_version }}
+                </option>
+              </select>
+            </label>
             <p v-if="pair" class="role-intro">
               你的角色 · {{ card.script.roles.find((r) => r.id === pair?.role)?.name }}<br /><span
                 class="muted"
@@ -100,19 +129,59 @@ async function open(id: string, version?: string) {
               v-if="card.save"
               data-test="continue-save"
               class="primary"
-              :disabled="library.busy"
-              @click="open(card.script.id, card.script.content_version)"
+              :disabled="library.busy || !library.progressReady"
+              @click="open(card.script.id, card.script.content_version, card.save.id)"
             >
               {{ card.save.completed ? '查看完成存档' : '继续原存档' }}</button
             ><button
               v-else
               data-test="start-save"
               class="primary"
-              :disabled="library.busy || pair?.member_count !== 2"
-              @click="open(card.script.id, card.script.content_version)"
+              :disabled="library.busy || !library.progressReady || pair?.member_count !== 2"
+              @click="
+                open(card.script.id, selection[card.script.id] ?? card.script.content_version)
+              "
             >
               {{ pair?.member_count === 2 ? '开始这段故事' : '等待搭档加入后开始' }}
             </button>
+            <template v-if="card.save?.completed">
+              <button
+                class="secondary"
+                type="button"
+                data-test="replay-save"
+                :disabled="library.busy"
+                @click="replay(card.save.id, card.save.script_version)"
+              >
+                重新开始
+              </button>
+              <button
+                v-for="edition in card.editions
+                  .slice(0, 1)
+                  .filter((edition) => edition.content_version !== card.save?.script_version)"
+                :key="edition.content_version"
+                class="secondary"
+                type="button"
+                data-test="upgrade-save"
+                :disabled="library.busy"
+                @click="replay(card.save.id, edition.content_version)"
+              >
+                用新版本开新档
+              </button>
+            </template>
+            <details v-if="card.archives.length">
+              <summary>历史存档</summary>
+              <button
+                v-for="archive in card.archives"
+                :key="archive.id"
+                class="secondary"
+                type="button"
+                :disabled="library.busy"
+                @click="open(card.script.id, undefined, archive.id)"
+              >
+                {{ archive.completed ? '已通关' : '进行中' }} · {{ archive.script_version }} ·
+                {{ formatLocalDate(archive.updated_at) }}
+              </button>
+            </details>
           </div>
         </article>
       </div>
@@ -133,7 +202,11 @@ async function open(id: string, version?: string) {
             {{ save.script_id }} · {{ save.script_version }} ·
             {{ save.completed ? '已通关' : '进行中' }}
           </p>
-          <button class="secondary" :disabled="library.busy" @click="open(save.script_id)">
+          <button
+            class="secondary"
+            :disabled="library.busy"
+            @click="open(save.script_id, undefined, save.id)"
+          >
             读取原存档
           </button>
         </div>
@@ -141,3 +214,10 @@ async function open(id: string, version?: string) {
     </template>
   </SpaceShell>
 </template>
+
+<style scoped>
+.library-skeleton {
+  min-block-size: 230px;
+  opacity: 0.45;
+}
+</style>

@@ -75,8 +75,10 @@ def play(ui, console, restart):
             cards = page.locator('[data-test="script-card"]').filter(
                 has_text="末班星轨"
             )
-            expect(cards).to_have_count(2 if page == a else 1)
-            cards.filter(has_text="1.2.0").locator(f'[data-test="{action}"]').click()
+            expect(cards).to_have_count(1)
+            if page == a:
+                cards.locator("select").select_option("1.2.0")
+            cards.locator(f'[data-test="{action}"]').click()
             expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
                 "data-content-version", "1.2.0"
             )

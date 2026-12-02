@@ -83,6 +83,17 @@ CREATE TABLE IF NOT EXISTS saves (
     document TEXT NOT NULL,
     UNIQUE(pair_id, script_id)
 );
+CREATE TABLE IF NOT EXISTS replays (
+    save_id TEXT PRIMARY KEY NOT NULL,
+    pair_id TEXT NOT NULL REFERENCES pairs(pair_id),
+    script_id TEXT NOT NULL,
+    script_version TEXT NOT NULL,
+    version INTEGER NOT NULL CHECK(version BETWEEN 0 AND 512),
+    document TEXT NOT NULL,
+    replay_of TEXT NOT NULL,
+    UNIQUE(replay_of, script_version)
+);
+CREATE INDEX IF NOT EXISTS replays_pair ON replays(pair_id);
 """
 _INDEX_FIELDS = {
     NarrativeBudgetRecord: {"day_id": "id", "version": "version"},
@@ -139,7 +150,26 @@ def _decode(row, model):
         for column, field in _INDEX_FIELDS[model].items()
     ):
         raise CorruptRecord("Stored columns differ from the record")
+    if (
+        model is SaveRecord
+        and "replay_of" in row.keys()
+        and row["replay_of"] != record.replay_of
+    ):
+        raise CorruptRecord("Stored replay origin differs from the record")
     return record
+
+
+def _save_table(save_id):
+    return "replays" if save_id.startswith("replay_") else "saves"
+
+
+def _load_save(connection, save_id):
+    return _decode(
+        connection.execute(
+            f"SELECT * FROM {_save_table(save_id)} WHERE save_id=?", (save_id,)
+        ).fetchone(),
+        SaveRecord,
+    )
 
 
 def _expected(value: int):
@@ -637,45 +667,68 @@ class SQLiteRepository:
                 is None
             ):
                 raise MissingRecord("Parent pair is missing")
+            if save.replay_of is not None:
+                parent = _load_save(connection, save.replay_of)
+                if (
+                    not parent
+                    or not parent.state.completed
+                    or (parent.pair_id, parent.script_id)
+                    != (save.pair_id, save.script_id)
+                ):
+                    raise InvalidRepositoryTransition(
+                        "Replay needs a completed save of the same pair and story"
+                    )
+                table, where, selection = (
+                    "replays",
+                    "replay_of=? AND script_version=?",
+                    (save.replay_of, save.script_version),
+                )
+            else:
+                table, where, selection = (
+                    "saves",
+                    "pair_id=? AND script_id=?",
+                    (save.pair_id, save.script_id),
+                )
             current = _decode(
                 connection.execute(
-                    "SELECT * FROM saves WHERE pair_id=? AND script_id=?",
-                    (save.pair_id, save.script_id),
+                    f"SELECT * FROM {table} WHERE {where}", selection
                 ).fetchone(),
                 SaveRecord,
             )
             if current is not None:
                 return current
+            columns = "save_id,pair_id,script_id,script_version,version,document"
+            values = (
+                save.id,
+                save.pair_id,
+                save.script_id,
+                save.script_version,
+                save.version,
+                dumps(save),
+            )
+            if save.replay_of is not None:
+                columns += ",replay_of"
+                values += (save.replay_of,)
+            placeholders = ",".join("?" for _ in values)
             connection.execute(
-                "INSERT INTO saves(save_id,pair_id,script_id,script_version,version,document) VALUES (?,?,?,?,?,?)",
-                (
-                    save.id,
-                    save.pair_id,
-                    save.script_id,
-                    save.script_version,
-                    save.version,
-                    dumps(save),
-                ),
+                f"INSERT INTO {table}({columns}) VALUES ({placeholders})", values
             )
         return save
 
     def get_save(self, save_id: str) -> SaveRecord | None:
         with self._transaction() as connection:
-            return _decode(
-                connection.execute(
-                    "SELECT * FROM saves WHERE save_id=?", (save_id,)
-                ).fetchone(),
-                SaveRecord,
-            )
+            return _load_save(connection, save_id)
 
     def list_saves_for_pair(self, pair_id: str) -> tuple[SaveRecord, ...]:
         with self._transaction() as connection:
-            return tuple(
+            records = (
                 _decode(row, SaveRecord)
+                for table in ("saves", "replays")
                 for row in connection.execute(
-                    "SELECT * FROM saves WHERE pair_id=? ORDER BY save_id", (pair_id,)
-                ).fetchall()
+                    f"SELECT * FROM {table} WHERE pair_id=?", (pair_id,)
+                )
             )
+            return tuple(sorted(records, key=lambda record: record.id))
 
     def get_save_for_pair_script(
         self, pair_id: str, script_id: str
@@ -709,12 +762,7 @@ class SQLiteRepository:
     ) -> bool:
         _expected(expected_version)
         with self._transaction(write=True) as connection:
-            current = _decode(
-                connection.execute(
-                    "SELECT * FROM saves WHERE save_id=?", (save_id,)
-                ).fetchone(),
-                SaveRecord,
-            )
+            current = _load_save(connection, save_id)
             if current is None or current.version != expected_version:
                 return False
             if current.version == 512:
@@ -723,7 +771,14 @@ class SQLiteRepository:
             _transition(
                 current,
                 candidate,
-                ("id", "pair_id", "script_id", "script_version", "created_at"),
+                (
+                    "id",
+                    "pair_id",
+                    "script_id",
+                    "script_version",
+                    "created_at",
+                    "replay_of",
+                ),
             )
             if (
                 len(candidate.receipts) != len(current.receipts) + 1
@@ -735,7 +790,7 @@ class SQLiteRepository:
                 )
             return bool(
                 connection.execute(
-                    "UPDATE saves SET version=?,document=? WHERE save_id=? AND version=?",
+                    f"UPDATE {_save_table(save_id)} SET version=?,document=? WHERE save_id=? AND version=?",
                     (candidate.version, dumps(candidate), save_id, expected_version),
                 ).rowcount
             )

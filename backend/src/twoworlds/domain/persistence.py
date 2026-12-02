@@ -214,7 +214,7 @@ class CommandReceipt(_Record):
 
 
 class SaveRecord(_Record):
-    """One room/story aggregate; state, public history and receipts move together."""
+    """One playthrough; its state, public history and receipts move together."""
 
     id: Identifier
     pair_id: Identifier
@@ -227,6 +227,9 @@ class SaveRecord(_Record):
     receipts: Annotated[tuple[CommandReceipt, ...], Field(max_length=512)] = ()
     created_at: UTCDateTime
     updated_at: UTCDateTime
+    replay_of: Identifier | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @field_validator("state", "public_history", mode="before")
     @classmethod
@@ -238,6 +241,11 @@ class SaveRecord(_Record):
 
     @model_validator(mode="after")
     def check_aggregate(self):
+        if (
+            self.id.startswith("replay_") != (self.replay_of is not None)
+            or self.replay_of == self.id
+        ):
+            raise ValueError("save replay identity does not match its origin")
         if self.updated_at < self.created_at:
             raise ValueError("save updated_at precedes created_at")
         if (self.state.script_id, self.state.script_version, self.state.version) != (
