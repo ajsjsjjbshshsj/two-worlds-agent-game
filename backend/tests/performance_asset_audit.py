@@ -202,6 +202,10 @@ def check_public_bundle(rows, temp):
     worker = (dist / "sw.js").read_text("utf-8")
     config, _ = json.JSONDecoder().raw_decode(worker.rsplit("const config = ", 1)[1])
     paths = {entry["path"] for entry in config["resources"]}
+    for entry in config["resources"]:
+        path = entry["path"]
+        digest = base64.b64encode(hashlib.sha256((dist / path).read_bytes()).digest())
+        assert entry["integrity"] == "sha256-" + digest.decode(), path
     required = shell | {"offline.html", "manifest.webmanifest"}
     assert required <= paths
     for path in paths - required:
