@@ -58,3 +58,7 @@ if __name__ == "__main__":
         ("apple-touch-icon.png", 180),
     ]:
         (root / name).write_bytes(icon(size))
+    data = icon(32)
+    header = struct.pack("<HHH", 0, 1, 1)
+    entry = struct.pack("<BBBBHHII", 32, 32, 0, 0, 1, 24, len(data), 22)
+    (root.parent / "favicon.ico").write_bytes(header + entry + data)

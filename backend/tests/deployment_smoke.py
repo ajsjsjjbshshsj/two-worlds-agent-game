@@ -176,6 +176,10 @@ finally:
         csp = homepage.headers["content-security-policy"]
         assert "default-src 'self'" in csp and "wss://localhost" in csp
         assert "microphone=()" in homepage.headers["permissions-policy"]
+        favicon = a.get("/favicon.ico")
+        assert favicon.status_code == 200 and favicon.content.startswith(
+            b"\x00\x00\x01\x00"
+        )
         for path in ("/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"):
             assert a.get(path).status_code == 404
         assert a.get("/health/ready").status_code == 404

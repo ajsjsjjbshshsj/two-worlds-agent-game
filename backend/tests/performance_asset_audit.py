@@ -177,7 +177,7 @@ def check_public_bundle(rows, temp):
     public = ROOT / "frontend/public"
     assert {
         p.relative_to(public).as_posix() for p in public.rglob("*") if p.is_file()
-    } == shell | {"pwa/LICENSE.txt"}
+    } == shell | {"pwa/LICENSE.txt", "favicon.ico"}
     dist = ROOT / "frontend/dist"
     approved_media = {
         row["sha256"]
