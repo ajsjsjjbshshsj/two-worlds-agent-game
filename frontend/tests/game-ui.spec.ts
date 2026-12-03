@@ -7,6 +7,7 @@ import StarlineEchoPanel from '../src/components/game/StarlineEchoPanel.vue'
 import StarlineSurveyPanel from '../src/components/game/StarlineSurveyPanel.vue'
 import { parseGame } from '../src/types/game'
 import { protectedImage } from '../src/services/media'
+import { canPersistCommand } from '../src/services/pending'
 import { game } from './game-fixture'
 afterEach(() => vi.unstubAllGlobals())
 it('failed protected image retains readable alternative and playable controls', async () => {
@@ -80,6 +81,51 @@ it('dynamic typed actions submit only user parameters and keyboard-native contro
   await w.get('form').trigger('submit')
   expect(w.emitted('command')?.[0]).toEqual(['adjust', { angle: 90, pattern: 'pulse' }])
   w.unmount()
+})
+it('submits the authorized train permit with a Chinese label and journals only structured references', async () => {
+  const permit = '586bee3e-895e-540f-bdc9-845b74ea383a'
+  const w = mount(ActionPanel, {
+    props: {
+      actions: [
+        {
+          id: 'dispatch_train',
+          kind: 'dispatch_train',
+          parameters: [
+            { id: 'permit_id', value_type: 'string', choices: [permit], max_length: 36 },
+          ],
+        },
+      ],
+      disabled: false,
+    },
+  })
+  expect(w.get('option').text()).toBe('本人当前的接近许可')
+  expect(w.text()).not.toContain(permit)
+  await w.get('form').trigger('submit')
+  expect(w.emitted('command')?.[0]).toEqual(['dispatch_train', { permit_id: permit }])
+  expect(canPersistCommand({ kind: 'dispatch_train', args: { permit_id: permit } })).toBe(true)
+  expect(canPersistCommand({ kind: 'dispatch_train', args: {} })).toBe(true)
+  expect(canPersistCommand({ kind: 'dispatch_train', args: { permit_id: 'untrusted text' } })).toBe(
+    false,
+  )
+  expect(
+    canPersistCommand({ kind: 'dispatch_train', args: { permit_id: permit, note: 'private' } }),
+  ).toBe(false)
+  w.unmount()
+})
+it('reads the authorized station crosscheck through the existing observations contract', () => {
+  const observation = {
+    topic: 'approach_signal',
+    text: '站台已完成信号交叉核对。',
+  }
+  const base = game()
+  expect(
+    parseGame({
+      ...base,
+      script_id: 'starline',
+      scene_id: 'boarding',
+      personal: { ...base.personal, observations: [observation] },
+    }).personal.observations,
+  ).toEqual([observation])
 })
 it('supports booleans, integers and bounded free text without guessed answers', async () => {
   const w = mount(ActionPanel, {

@@ -56,6 +56,9 @@ _MESSAGES = {
     "TRACK_NOT_SCANNED": "请先由列车端实际扫描定位缺轨段。",
     "SIGNAL_UNAVAILABLE": "信号灯当前无电，不能确认灯号。",
     "SIGNAL_NOT_CONFIRMED": "请先由列车端确认真实灯号。",
+    "STATION_SIGNAL_NOT_CROSSCHECKED": "请站台端先完成遮光与信号对照。",
+    "STATION_SIGNAL_MISMATCH": "遮光后的灯光节拍与刻痕不符，请重新核对。",
+    "PLATFORM_CLEARANCE_FAILED": "轮缘与站台之间的间隙不合格，请重新检查对位。",
     "DISPATCH_NOT_READY": "接车需要导轨安装、信号确认以及引擎和灯开启、声呐关闭。",
 }
 

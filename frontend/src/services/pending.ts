@@ -10,6 +10,7 @@ const MAX_LENGTH = 2048
 const ID = /^[a-z][a-z0-9_]{0,63}$/
 const VERSION = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const EVIDENCE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 export interface PendingScope {
   account_id: string
@@ -64,12 +65,20 @@ const mechanicalArgs = {
   scan_track: {},
   install_rail: { segment: ['bridge_2'] },
   confirm_signal: {},
+  verify_station_signal: {
+    shade: ['glass_panel', 'lamp_hood'],
+    marks: ['single_mark', 'double_mark'],
+  },
   set_platform: { track: ['track_1', 'track_2', 'track_3'] },
-  dispatch_train: {},
+  inspect_platform_clearance: {},
+  lock_platform_alignment: { clearance_id: EVIDENCE_ID },
+  confirm_approach_check: { lock_id: EVIDENCE_ID },
+  dispatch_train: { permit_id: EVIDENCE_ID },
 } satisfies Record<string, Record<string, RegExp | readonly (string | number | boolean)[]>>
 
 export function canPersistCommand(command: Pick<Command, 'kind' | 'args'>) {
   const { kind, args } = command
+  if (kind === 'dispatch_train' && exact(args, [])) return true // Sealed pre-S05 editions.
   if (!Object.hasOwn(mechanicalArgs, kind)) return false
   const schema: Record<string, RegExp | readonly unknown[]> =
     mechanicalArgs[kind as keyof typeof mechanicalArgs]

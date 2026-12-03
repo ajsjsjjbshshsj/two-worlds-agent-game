@@ -24,6 +24,7 @@ from .errors import DomainError
 from .mechanics import (
     lighthouse_signal,
     lighthouse_tide,
+    starline_approach,
     starline_echo,
     starline_survey,
 )
@@ -366,6 +367,11 @@ def _actions(
 ) -> tuple[ActionView, ...]:
     if state.completed:
         return ()
+    approach = (
+        starline_approach.authorized_commands(state, role)
+        if script.starline_approach
+        else {}
+    )
     actions = [
         ActionView(
             id=action.id,
@@ -374,7 +380,9 @@ def _actions(
                 ParameterView(
                     id=parameter.id,
                     value_type=parameter.value_type,
-                    choices=tuple(choice for choice in parameter.choices),
+                    choices=(approach[action.kind][parameter.id],)
+                    if parameter.id in approach.get(action.kind, {})
+                    else parameter.choices,
                     max_length=parameter.max_length,
                     nullable=parameter.nullable,
                 )
@@ -386,6 +394,11 @@ def _actions(
         and not (script.lighthouse_l03 and action.kind in lighthouse_signal.COMMANDS)
         and not (script.lighthouse_tide and action.kind == "confirm_route")
         and not (script.starline_s02 and action.kind in starline_survey.COMMANDS)
+        and (
+            not script.starline_approach
+            or action.kind not in starline_approach.COMMANDS
+            or action.kind in approach
+        )
         and not (
             script.lighthouse_tide
             and action.kind == "repair_clock"
@@ -765,10 +778,35 @@ def project_save(
             or facts != expected_facts
         ):
             raise DomainError("INVALID_PUBLIC_HISTORY")
+        # Older internal saves could share this record. Validate the unchanged
+        # stored history above, then omit its old disclosure from the new view.
+        recap = recap.model_copy(
+            update={
+                "milestones": tuple(
+                    step
+                    for step in recap.milestones
+                    if step.kind != "clue_shared"
+                    or not starline_approach.protects_station_record(
+                        script, step.subject_id
+                    )
+                )
+            }
+        )
         events = public_display_events(recap)
     scene = next(item for item in script.scenes if item.id == state.scene_id)
     clues = sorted(script.clues, key=lambda item: item.id)
     devices = {item.id: item for item in state.devices}
+    observations = tuple(
+        item
+        for item in sorted(state.observations, key=lambda item: item.topic)
+        if item.audience == role
+        and (
+            not script.starline_approach
+            or item.topic not in {"dispatch_ready", "platform", "confirmed_signal"}
+        )
+    )
+    if script.starline_approach:
+        observations += starline_approach.observations(state, script, role)
     return PlayerSnapshot(
         script_id=state.script_id,
         script_version=state.script_version,
@@ -781,6 +819,7 @@ def project_save(
                 ClueView(id=clue.id, text=clue.text)
                 for clue in clues
                 if clue.id in state.shared_clues
+                and not starline_approach.protects_station_record(script, clue.id)
             ),
             ending=state.ending_id if state.completed else None,
             events=events,
@@ -841,8 +880,7 @@ def project_save(
             )
             + tuple(
                 ObservationView(topic=item.topic, text=item.text)
-                for item in sorted(state.observations, key=lambda item: item.topic)
-                if item.audience == role
+                for item in observations
             ),
         ),
         available_actions=_actions(state, script, role),

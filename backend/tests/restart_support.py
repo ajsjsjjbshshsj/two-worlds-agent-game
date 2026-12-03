@@ -83,8 +83,10 @@ def server(root, env, address):
         def ready():
             assert process.poll() is None
             try:
-                return ok(http.get("/api/scripts"))
-            except (httpx.ConnectError, httpx.ConnectTimeout):
+                # Readiness checks the process and database without timing a cold
+                # media audit. The scenario will load its real sealed script next.
+                return http.get("/health/ready").is_success
+            except (httpx.ConnectError, httpx.TimeoutException):
                 return False
 
         try:
