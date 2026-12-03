@@ -611,6 +611,33 @@ class StarlineSurveyDefinition(ContentModel):
         return self
 
 
+STATION_CROSSCHECK_FACT = "station_signal_crosschecked"
+STARLINE_APPROACH_ACTIONS = {
+    "verify_station_signal",
+    "inspect_platform_clearance",
+    "lock_platform_alignment",
+    "confirm_approach_check",
+}
+
+
+class StarlineApproachDefinition(ContentModel):
+    station_record: Text
+    platform_edge_mm: PositiveInt
+    wheel_flange_mm: PositiveInt
+    min_clearance_mm: PositiveInt
+    max_clearance_mm: PositiveInt
+
+    @model_validator(mode="after")
+    def check_reachable_clearance(self) -> Self:
+        if (
+            not self.min_clearance_mm
+            <= self.platform_edge_mm - self.wheel_flange_mm
+            <= self.max_clearance_mm
+        ):
+            raise ValueError("the aligned platform must have a reachable clearance")
+        return self
+
+
 class ScriptVersion(ContentModel):
     """一个不可变的剧本版本：所有声明在此汇总，引用完整性最后统一校验。"""
 
@@ -628,6 +655,9 @@ class ScriptVersion(ContentModel):
         default=None, exclude_if=lambda value: value is None
     )
     starline_s03: StarlineSurveyDefinition | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    starline_approach: StarlineApproachDefinition | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     initial_state: InitialState
@@ -676,7 +706,56 @@ class ScriptVersion(ContentModel):
             self.check_starline_survey()
         elif any(action.kind in SURVEY_EVIDENCE_ACTIONS for action in self.actions):
             raise ValueError("survey evidence actions require S03 content")
+        if self.starline_approach is not None:
+            self.check_starline_approach()
+        elif any(action.kind in STARLINE_APPROACH_ACTIONS for action in self.actions):
+            raise ValueError("approach evidence actions require S04/S05 content")
         return self
+
+    def check_starline_approach(self) -> None:
+        if self.starline_s03 is None or not any(
+            fact.id == STATION_CROSSCHECK_FACT
+            and fact.audience == "public"
+            and fact.initial_value is False
+            for fact in self.facts
+        ):
+            raise ValueError(
+                "S04/S05 require the Starline survey and an unchecked station signal"
+            )
+        reference = ("string", (), 36, None)
+        contracts = {
+            "verify_station_signal": (
+                "a",
+                {
+                    "shade": ("string", ("glass_panel", "lamp_hood"), None, None),
+                    "marks": ("string", ("single_mark", "double_mark"), None, None),
+                },
+            ),
+            "inspect_platform_clearance": ("a", {}),
+            "lock_platform_alignment": ("a", {"clearance_id": reference}),
+            "confirm_approach_check": ("b", {"lock_id": reference}),
+            "dispatch_train": ("b", {"permit_id": reference}),
+        }
+        for kind, (role, parameters) in contracts.items():
+            matches = [action for action in self.actions if action.kind == kind]
+            if len(matches) != 1:
+                raise ValueError(f"S04/S05 require a unique {kind} action")
+            (action,) = matches
+            if (
+                action.roles != (role,)
+                or action.scene_ids != ("boarding",)
+                or {
+                    param.id: (
+                        param.value_type,
+                        param.choices,
+                        param.max_length,
+                        param.nullable,
+                    )
+                    for param in action.parameters
+                }
+                != parameters
+            ):
+                raise ValueError(f"invalid S04/S05 action contract: {kind}")
 
     def check_starline_echo(self) -> None:
         content = self.starline_s02

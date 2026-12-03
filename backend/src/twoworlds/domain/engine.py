@@ -2,7 +2,7 @@
 
 from pydantic import TypeAdapter, ValidationError
 
-from twoworlds.content.schema import Identifier, ScriptVersion
+from twoworlds.content.schema import STATION_CROSSCHECK_FACT, Identifier, ScriptVersion
 
 from .errors import DomainError
 from .mechanics import (
@@ -11,6 +11,7 @@ from .mechanics import (
     lighthouse_signal,
     lighthouse_tide,
     starline,
+    starline_approach,
     starline_echo,
     starline_survey,
 )
@@ -110,7 +111,14 @@ def _validate_state(state: GameState, script: ScriptVersion) -> None:
     if (state.puzzles is not None) != (script.puzzle_rules == "p0_v1"):
         raise DomainError("INVALID_STATE")
     facts, definitions = _unique(state.facts), _unique(script.facts)
-    if facts.keys() != definitions.keys() or any(
+    # R1 development saves omit the S04 fact. Keep that omission on read and
+    # retain their actual end state. A live boarding save still has to verify.
+    legacy_approach = (
+        script.starline_approach is not None
+        and STATION_CROSSCHECK_FACT not in facts
+        and facts.keys() == definitions.keys() - {STATION_CROSSCHECK_FACT}
+    )
+    if (facts.keys() != definitions.keys() and not legacy_approach) or any(
         type(item.value) is not type(definitions[item.id].initial_value)
         for item in state.facts
     ):
@@ -172,6 +180,8 @@ def _validate_state(state: GameState, script: ScriptVersion) -> None:
         starline_echo.validate_invariants(state, script)
     if script.starline_s03:
         starline_survey.validate_invariants(state, script)
+    if script.starline_approach:
+        starline_approach.validate_invariants(state, legacy=legacy_approach)
     if state.observations != mechanics.observations(state, script):
         raise DomainError("INVALID_STATE")
 
@@ -264,6 +274,15 @@ def apply_command(
                 action["args"],
                 evidence_context,
             )
+        elif script.starline_approach and action["kind"] in starline_approach.COMMANDS:
+            candidate, events = starline_approach.apply(
+                state,
+                script,
+                actor_role,
+                action["kind"],
+                action["args"],
+                evidence_context,
+            )
         elif script.starline_s02 and action["kind"] in starline_echo.S03_ACTIONS:
             raise DomainError("ACTION_UNAVAILABLE")
         else:
@@ -289,6 +308,7 @@ def shareable_clue_ids(
             for clue in script.clues
             if clue.role == role
             and clue.shareable
+            and not starline_approach.protects_station_record(script, clue.id)
             and clue.id in state.discovered_clues
             and clue.id not in state.shared_clues
         )
@@ -310,7 +330,7 @@ def _share_clue(
     )
     if clue is None or clue.id not in state.discovered_clues:
         raise DomainError("CLUE_NOT_DISCOVERED")
-    if not clue.shareable:
+    if not clue.shareable or starline_approach.protects_station_record(script, clue_id):
         raise DomainError("CLUE_NOT_SHAREABLE")
     if clue_id in state.shared_clues:
         raise DomainError("NO_STATE_CHANGE")

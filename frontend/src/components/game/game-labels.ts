@@ -24,6 +24,11 @@ const fields: Record<string, string> = {
   verification_id: '复核记录',
   clue_id: '线索',
   question: '问题',
+  shade: '遮光位置',
+  marks: '刻尺对照',
+  clearance_id: '间隙检查',
+  lock_id: '机械锁',
+  permit_id: '接近许可',
 }
 const choices: Record<string, string> = {
   maintenance_log: '维护日志',
@@ -64,6 +69,10 @@ const choices: Record<string, string> = {
   near_anchor: '近端锚点',
   far_edge: '远侧边缘',
   bridge_anchor: '桥接锚点',
+  glass_panel: '遮住站台玻璃',
+  lamp_hood: '遮住车灯',
+  single_mark: '一道刻痕',
+  double_mark: '两道刻痕',
 }
 const actions: Record<string, string> = {
   inspect: '检查物件',
@@ -79,7 +88,11 @@ const actions: Record<string, string> = {
   install_rail: '安装导轨',
   confirm_signal: '确认信号',
   set_platform: '选择接车轨道',
-  dispatch_train: '启动接车',
+  verify_station_signal: '交叉核对信号',
+  inspect_platform_clearance: '检查轨道间隙',
+  lock_platform_alignment: '锁定接车轨道',
+  confirm_approach_check: '确认接近许可',
+  dispatch_train: '执行列车发车',
   vote_ending: '共同决定',
   share_clue: '分享已发现线索',
   mark_track_reference: '标记轨道参照',
@@ -109,6 +122,9 @@ export function parameterChoiceLabel(
     if (import.meta.env.DEV) console.warn('分享选项缺少个人线索', choice)
     return `线索 ${index + 1}`
   }
+  if (field === 'clearance_id') return '本人当前的间隙检查'
+  if (field === 'lock_id') return '站台当前的机械锁'
+  if (field === 'permit_id') return '本人当前的接近许可'
   return choiceLabel(field, choice, `选项 ${index + 1}`)
 }
 

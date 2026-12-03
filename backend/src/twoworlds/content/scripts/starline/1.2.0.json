@@ -19,6 +19,13 @@
     "difficulty": "medium",
     "estimated_minutes": 15
   },
+  "starline_approach": {
+    "station_record": "本站对照：站台玻璃反光会叠出一闪。应遮住玻璃，保留车灯，再用刻尺比对可分辨的灯光节拍。",
+    "platform_edge_mm": 148,
+    "wheel_flange_mm": 134,
+    "min_clearance_mm": 12,
+    "max_clearance_mm": 18
+  },
   "initial_state": {
     "scene_id": "survey",
     "discovered_clues": [],
@@ -155,6 +162,11 @@
     },
     {
       "id": "signal_confirmed",
+      "audience": "public",
+      "initial_value": false
+    },
+    {
+      "id": "station_signal_crosschecked",
       "audience": "public",
       "initial_value": false
     },
@@ -749,6 +761,48 @@
       ]
     },
     {
+      "id": "verify_station_signal",
+      "kind": "verify_station_signal",
+      "roles": [
+        "a"
+      ],
+      "scene_ids": [
+        "boarding"
+      ],
+      "parameters": [
+        {
+          "id": "shade",
+          "value_type": "string",
+          "choices": [
+            "glass_panel",
+            "lamp_hood"
+          ]
+        },
+        {
+          "id": "marks",
+          "value_type": "string",
+          "choices": [
+            "single_mark",
+            "double_mark"
+          ]
+        }
+      ],
+      "preconditions": [],
+      "effects": [
+        {
+          "op": "set_fact",
+          "fact_id": "station_signal_crosschecked",
+          "value": true
+        }
+      ],
+      "error_codes": [
+        "SIGNAL_NOT_CONFIRMED",
+        "CLUE_NOT_DISCOVERED",
+        "STATION_SIGNAL_MISMATCH",
+        "NO_STATE_CHANGE"
+      ]
+    },
+    {
       "id": "set_platform",
       "kind": "set_platform",
       "roles": [
@@ -789,6 +843,91 @@
       ]
     },
     {
+      "id": "inspect_platform_clearance",
+      "kind": "inspect_platform_clearance",
+      "roles": [
+        "a"
+      ],
+      "scene_ids": [
+        "boarding"
+      ],
+      "parameters": [],
+      "preconditions": [],
+      "effects": [
+        {
+          "op": "observe",
+          "audience": "a",
+          "text": "轮缘间隙已检查。"
+        }
+      ],
+      "error_codes": [
+        "WRONG_TRACK",
+        "PLATFORM_CLEARANCE_FAILED",
+        "NO_STATE_CHANGE"
+      ]
+    },
+    {
+      "id": "lock_platform_alignment",
+      "kind": "lock_platform_alignment",
+      "roles": [
+        "a"
+      ],
+      "scene_ids": [
+        "boarding"
+      ],
+      "parameters": [
+        {
+          "id": "clearance_id",
+          "value_type": "string",
+          "max_length": 36
+        }
+      ],
+      "preconditions": [],
+      "effects": [
+        {
+          "op": "observe",
+          "audience": "a",
+          "text": "站台机械锁已合。"
+        }
+      ],
+      "error_codes": [
+        "EVIDENCE_STALE",
+        "WRONG_TRACK",
+        "PLATFORM_CLEARANCE_FAILED",
+        "NO_STATE_CHANGE"
+      ]
+    },
+    {
+      "id": "confirm_approach_check",
+      "kind": "confirm_approach_check",
+      "roles": [
+        "b"
+      ],
+      "scene_ids": [
+        "boarding"
+      ],
+      "parameters": [
+        {
+          "id": "lock_id",
+          "value_type": "string",
+          "max_length": 36
+        }
+      ],
+      "preconditions": [],
+      "effects": [
+        {
+          "op": "observe",
+          "audience": "b",
+          "text": "本次接近许可已签发。"
+        }
+      ],
+      "error_codes": [
+        "EVIDENCE_STALE",
+        "PRECONDITION_NOT_MET",
+        "NO_STATE_CHANGE"
+      ]
+    },
+    {
       "id": "dispatch_train",
       "kind": "dispatch_train",
       "roles": [
@@ -797,7 +936,13 @@
       "scene_ids": [
         "boarding"
       ],
-      "parameters": [],
+      "parameters": [
+        {
+          "id": "permit_id",
+          "value_type": "string",
+          "max_length": 36
+        }
+      ],
       "preconditions": [
         {
           "kind": "fact",
@@ -841,7 +986,10 @@
       ],
       "error_codes": [
         "DISPATCH_NOT_READY",
-        "WRONG_TRACK"
+        "WRONG_TRACK",
+        "EVIDENCE_STALE",
+        "PRECONDITION_NOT_MET",
+        "PUZZLE_COMPLETE"
       ]
     },
     {

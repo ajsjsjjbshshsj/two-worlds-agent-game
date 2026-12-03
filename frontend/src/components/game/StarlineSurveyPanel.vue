@@ -26,7 +26,7 @@ const phases: Record<StarlineSurvey['phase'], string> = {
       <p v-if="survey.segment">施工位置 · {{ survey.segment }}</p>
       <p v-else-if="!survey.ready">等待回声复核与当前勘测条件。请核对东闸、挡片、声呐和引擎。</p>
       <p v-if="survey.phase === 'installed' && sceneId === 'boarding'">
-        导轨已经装好。列车端请切换能源并确认灯号，站台端再按自己的记录选择轨道。
+        导轨已经装好。列车端先确认灯号，双方再按当前行动完成接车。
       </p>
       <p v-else-if="survey.phase === 'installed' && sceneId === 'decision'">
         列车已经进站。请双方各自选择结局，一致后这段旅程才会完成。

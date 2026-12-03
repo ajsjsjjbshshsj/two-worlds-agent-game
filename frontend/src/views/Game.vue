@@ -255,6 +255,23 @@ function discardOriginal() {
             :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
             @command="(command, args) => withFeedback(() => game.submitSurvey(command, args))"
           />
+          <section
+            v-if="
+              game.snapshot.personal.observations.some((entry) => entry.topic === 'approach_signal')
+            "
+            class="resource-panel"
+            aria-label="站台核对与接车"
+          >
+            <h2>站台核对与接车</h2>
+            <p
+              v-for="entry in game.snapshot.personal.observations.filter((item) =>
+                item.topic.startsWith('approach_'),
+              )"
+              :key="entry.topic"
+            >
+              {{ entry.text }}
+            </p>
+          </section>
 
           <ActionPanel
             :clues="game.snapshot.personal.clues"

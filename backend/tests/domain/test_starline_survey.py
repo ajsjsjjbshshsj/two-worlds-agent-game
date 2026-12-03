@@ -135,7 +135,14 @@ def test_complete_chain_with_both_marker_orders(script, marker_first):
     )
     assert state.puzzles.s02.verified == s02
     reject(state, script, "a", "set_echo_gate", "ACTION_UNAVAILABLE", position="west")
-    reject(state, script, "b", "dispatch_train", "DISPATCH_NOT_READY")
+    reject(
+        state,
+        script,
+        "b",
+        "dispatch_train",
+        "SIGNAL_NOT_CONFIRMED",
+        permit_id=str(scope(state).id_for(EvidenceKind.PERMIT)),
+    )
 
 
 @pytest.mark.parametrize(
@@ -495,24 +502,53 @@ def test_installed_survey_reaches_one_shared_ending(script, ending):
     assert state.version > 0 and power_unchanged(state) == (True, False, True)
     state = run(state, script, "b", "confirm_signal").state
     assert state.fact("confirmed_signal") == "blue_double_flash"
+    assert "set_platform" not in kinds(state, script, "a")
+    assert "dispatch_train" not in kinds(state, script, "b")
+    state = run(
+        state,
+        script,
+        "a",
+        "verify_station_signal",
+        shade="glass_panel",
+        marks="double_mark",
+    ).state
     assert "set_platform" in kinds(state, script, "a")
-    assert "dispatch_train" in kinds(state, script, "b")
     state = run(state, script, "a", "set_platform", track="track_1").state
-    reject(state, script, "b", "dispatch_train", "WRONG_TRACK")
+    reject(state, script, "a", "inspect_platform_clearance", "WRONG_TRACK")
     assert state.device("platform", "track") == "track_1"
     state = run(state, script, "a", "set_platform", track="track_2").state
+    state = run(state, script, "a", "inspect_platform_clearance").state
+    state = run(
+        state,
+        script,
+        "a",
+        "lock_platform_alignment",
+        clearance_id=str(state.puzzles.s05.clearance.id),
+    ).state
+    lock_id = str(state.puzzles.s05.lock.id)
     dim = run(
         state, script, "b", "allocate_power", engine=False, sonar=False, lamp=True
     ).state
-    reject(dim, script, "b", "dispatch_train", "DISPATCH_NOT_READY")
+    reject(
+        dim,
+        script,
+        "b",
+        "confirm_approach_check",
+        "PRECONDITION_NOT_MET",
+        lock_id=lock_id,
+    )
     assert dim.fact("signal_confirmed") is True and dim.scene_id == "boarding"
     state = run(dim, script, "b", "allocate_power", **BOARDING_POWER).state
-    state = run(state, script, "b", "dispatch_train").state
+    state = run(state, script, "b", "confirm_approach_check", lock_id=lock_id).state
+    assert "dispatch_train" in kinds(state, script, "b")
+    state = run(
+        state, script, "b", "dispatch_train", permit_id=str(state.puzzles.s05.permit.id)
+    ).state
     assert (
         state.scene_id == "decision"
         and state.fact("train_dispatched") is True
         and state.completed is False
-        and state.puzzles.s05.dispatched is None
+        and state.puzzles.s05.dispatched.accepted_version == state.version
     )
 
     other = "return_station" if ending == "rescue_detour" else "rescue_detour"

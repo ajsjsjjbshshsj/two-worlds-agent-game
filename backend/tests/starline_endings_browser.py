@@ -30,7 +30,18 @@ def submit(page, kind, name=None, label=None):
     expect(form).to_have_count(1)
     if name is not None:
         form.locator(f'select[name="{name}"]').select_option(label=label)
-    form.get_by_role("button").click()
+    accept_form(page, form)
+
+
+def accept_form(page, form):
+    with page.expect_response(
+        lambda response: (
+            response.request.method == "POST" and response.url.endswith("/commands")
+        )
+    ) as captured:
+        form.get_by_role("button").click()
+    response = captured.value
+    assert response.ok, (response.request.post_data_json, response.json().get("error"))
 
 
 def rejected(page, code, message, action):
@@ -60,6 +71,37 @@ def power(page, engine, sonar, lamp):
 
 def vote(page, label):
     submit(page, "vote_ending", "choice", label)
+
+
+def command_from_browser(page, api, version, kind, args=None):
+    return page.evaluate(
+        """async ({ api, version, kind, args }) => {
+            const save = location.pathname.split('/').at(-1);
+            const response = await fetch(`${api}/api/saves/${save}/commands`, {
+                method: 'POST', credentials: 'include',
+                headers: {'content-type': 'application/json'},
+                body: JSON.stringify({request_id: crypto.randomUUID(), expected_version: version, kind, args}),
+            });
+            return {status: response.status, code: (await response.json()).error?.code};
+        }""",
+        dict(api=api, version=version, kind=kind, args=args or {}),
+    )
+
+
+def go_online(page):
+    with page.expect_websocket(predicate=lambda ws: "/api/ws/saves/" in ws.url):
+        page.context.set_offline(False)
+        page.wait_for_function("navigator.onLine === true")
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+
+
+def go_offline(page):
+    page.context.set_offline(True)
+    page.wait_for_function("navigator.onLine === false")
+    page.evaluate("window.dispatchEvent(new Event('offline'))")
+    expect(
+        page.get_by_text("实时连接已中断，正在等待重新同步。", exact=True)
+    ).to_be_visible()
 
 
 def finish(pages, both_see, ending, *, thorough, api):
@@ -95,24 +137,76 @@ def finish(pages, both_see, ending, *, thorough, api):
     expect(train.get_by_text("站台检修记录")).to_have_count(0)
     expect(station.get_by_text("列车功率板")).to_have_count(0)
 
+    check = station.locator('form[data-kind="verify_station_signal"]')
+    expect(station.locator('form[data-kind="set_platform"]')).to_have_count(0)
+    expect(train.locator('form[data-kind="verify_station_signal"]')).to_have_count(0)
+    if thorough:
+        check.locator('select[name="shade"]').select_option(label="遮住车灯")
+        rejected(
+            station,
+            "STATION_SIGNAL_MISMATCH",
+            "灯光节拍与刻痕不符",
+            lambda: check.get_by_role("button").click(),
+        )
+        both_see(25)
+    check.locator('select[name="shade"]').select_option(label="遮住站台玻璃")
+    check.locator('select[name="marks"]').select_option(label="两道刻痕")
+    accept_form(station, check)
+    version = 26
+    both_see(version)
+    expect(
+        train.get_by_role("region", name="站台核对与接车").get_by_text(
+            "站台已完成信号交叉核对。", exact=True
+        )
+    ).to_be_visible()
+
     if thorough:
         submit(station, "set_platform", "track", "一号轨")
-        both_see(26)
-        rejected(
-            train,
-            "WRONG_TRACK",
-            "当前轨道与已确认信号不符",
-            lambda: submit(train, "dispatch_train"),
-        )
-        both_see(26)
-        version = 27
-    else:
-        version = 26
+        version += 1
+        both_see(version)
+        assert command_from_browser(
+            station, api, version, "inspect_platform_clearance"
+        ) == {"status": 422, "code": "WRONG_TRACK"}
+        expect(train.locator('form[data-kind="dispatch_train"]')).to_have_count(0)
+        both_see(version)
     submit(station, "set_platform", "track", "二号轨")
+    version += 1
+    both_see(version)
+    if thorough:
+        go_offline(train)
+    submit(station, "inspect_platform_clearance")
+    version += 1
+    if thorough:
+        go_online(train)
+        station.reload()
+    both_see(version)
+    expect(
+        station.get_by_role("region", name="站台核对与接车").get_by_text(
+            "轮缘实测间隙", exact=False
+        )
+    ).to_be_visible()
+    expect(train.get_by_text("轮缘实测间隙", exact=False)).to_have_count(0)
+    expect(train.get_by_text("本站对照：", exact=False)).to_have_count(0)
+    submit(station, "lock_platform_alignment", "clearance_id", "本人当前的间隙检查")
+    version += 1
+    both_see(version)
+    if thorough:
+        train.reload()
+        both_see(version)
+    submit(train, "confirm_approach_check", "lock_id", "站台当前的机械锁")
+    version += 1
     both_see(version)
     expect(station.locator('form[data-kind="dispatch_train"]')).to_have_count(0)
-    submit(train, "dispatch_train")
+    if thorough:
+        go_offline(station)
+        train.reload()
+        expect(train.locator('[data-test="save-entry"]')).to_have_attribute(
+            "data-version", str(version)
+        )
+    submit(train, "dispatch_train", "permit_id", "本人当前的接近许可")
     version += 1
+    if thorough:
+        go_online(station)
     both_see(version)
     for page in pages:
         expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
@@ -124,6 +218,10 @@ def finish(pages, both_see, ending, *, thorough, api):
         for page in pages:
             page.reload()
         both_see(version)
+        for page in pages:
+            expect(page.locator('[data-visual="joint-choice"]')).to_be_visible()
+            expect(page.locator("[data-performance]")).to_have_count(0)
+            expect(page.locator('form[data-kind="dispatch_train"]')).to_have_count(0)
         with station.expect_websocket(
             predicate=lambda ws: "/api/ws/saves/" in ws.url
         ) as connection:
@@ -228,9 +326,14 @@ def play(root, api, ui):
                 assert save.state.ending_id == ending
                 assert save.state.puzzles.s02.verified is not None
                 assert save.state.puzzles.s03.installed is not None
+                arrival = save.state.puzzles.s05.dispatched
+                assert arrival is not None and save.state.fact(
+                    "station_signal_crosschecked"
+                )
+                assert not save.state.puzzles.s05.active_evidence()
                 milestones = [step.kind for step in save.public_history.milestones]
                 assert "signal_confirmed" in milestones
-                assert "train_dispatched" in milestones
+                assert milestones.count("train_dispatched") == 1
                 assert any(
                     step.kind == "game_completed" and step.subject_id == ending
                     for step in save.public_history.milestones
@@ -272,6 +375,18 @@ if __name__ == "__main__":
                     assert document["state"]["completed"] is True
                     assert document["state"]["ending_id"] == ending
                     assert document["script_version"] == "1.2.0"
+                    approach = document["state"]["puzzles"]["s05"]
+                    assert (
+                        approach["dispatched"] is not None
+                        and approach["permit"] is None
+                    )
+                    assert (
+                        sum(
+                            step["kind"] == "train_dispatched"
+                            for step in document["public_history"]["milestones"]
+                        )
+                        == 1
+                    )
             finally:
                 client.drop_database(name)
                 assert name not in client.list_database_names()
