@@ -604,7 +604,6 @@ export function parseGame(v: unknown): GameSnapshot {
               'track_scanned',
               'rail_installed',
               'signal_confirmed',
-              'station_signal_crosschecked',
               'train_dispatched',
               'game_completed',
             ].includes(String(m.kind))

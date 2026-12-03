@@ -762,13 +762,12 @@ def project_save(
         facts = {
             step.kind for step in recap.milestones if step.kind in PUBLIC_PROGRESS_FACTS
         }
-        completed_facts = {item.id for item in state.facts if item.value is True}
         expected_facts = {
             fact.id
             for fact in script.facts
             if fact.audience == "public"
             and fact.id in PUBLIC_PROGRESS_FACTS
-            and fact.id in completed_facts
+            and state.fact(fact.id) is True
             and fact.initial_value is not True
         }
         if (

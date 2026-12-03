@@ -40,7 +40,6 @@ MilestoneKind = Literal[
     "track_scanned",
     "rail_installed",
     "signal_confirmed",
-    "station_signal_crosschecked",
     "train_dispatched",
     "game_completed",
 ]
@@ -53,7 +52,6 @@ _FACT_STEPS = {
     "track_scanned": "列车声呐已定位缺轨段。",
     "rail_installed": "站台导轨已安装。",
     "signal_confirmed": "列车信号已确认。",
-    "station_signal_crosschecked": "站台已完成信号交叉核对。",
     "train_dispatched": "末班列车已完成接车。",
 }
 PUBLIC_PROGRESS_FACTS = tuple(_FACT_STEPS)

@@ -112,12 +112,9 @@ it('submits the authorized train permit with a Chinese label and journals only s
   ).toBe(false)
   w.unmount()
 })
-it('accepts the public station crosscheck milestone in a fresh save snapshot', () => {
-  const milestone = {
-    version: 1,
-    ordinal: 1,
-    kind: 'station_signal_crosschecked',
-    subject_id: 'station_signal_crosschecked',
+it('reads the authorized station crosscheck through the existing observations contract', () => {
+  const observation = {
+    topic: 'approach_signal',
     text: '站台已完成信号交叉核对。',
   }
   const base = game()
@@ -126,9 +123,9 @@ it('accepts the public station crosscheck milestone in a fresh save snapshot', (
       ...base,
       script_id: 'starline',
       scene_id: 'boarding',
-      public: { ...base.public, recap: { ...base.public.recap, milestones: [milestone] } },
-    }).public.recap.milestones,
-  ).toEqual([milestone])
+      personal: { ...base.personal, observations: [observation] },
+    }).personal.observations,
+  ).toEqual([observation])
 })
 it('supports booleans, integers and bounded free text without guessed answers', async () => {
   const w = mount(ActionPanel, {
