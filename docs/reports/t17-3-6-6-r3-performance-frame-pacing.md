@@ -55,6 +55,8 @@ backend/.venv/Scripts/python.exe frontend/e2e/starline_3d.py
 
 专项 Vitest 25 项、完整 Vitest 599 项通过。原测试保留，新增尾部慢帧、两个窗口迟滞、升档试探、防往返、后台与资源释放检查。TypeScript、生产构建、Prettier、Ruff、uv 锁检查与 Git 差异检查通过。Edge SwiftShader 四组短测通过。首次软件复测在切档后等待上下文时超时。改为保存原 WebGL 上下文本体，以定时轮询确认原画布已卸载且其上下文已丢失，原 30 秒时限保留。远端复用现有的 Linux 全量测试和 SQLite 软件渲染浏览器步骤，MongoDB 仍由其真实双人浏览器作业覆盖。CI 最终结论和运行日志随 [R3 分支的 GitHub Actions](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions?query=branch%3Acodex%2Ft17-3-6-6-r3-performance-frame-pacing) 核对。
 
+实现提交 `7a6e953` 的 [PR #83 CI](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/47112677678) 共 15/15 个作业通过。Linux 全量后端 pytest 为 2,033 通过、1 条警告，SQLite 与 MongoDB 的独立双浏览器作业均通过。本机 Windows 的重复 pytest 在 Linux 全量通过后停止，运行中出现失败标记，未生成完整结论。另在本机核对了 69 条资产台账和实际构建的 PWA 清单。启用 3D 的构建也成功，独立渲染器约 585 kB，GLB 与渲染器都在预缓存以外。
+
 ## iPhone 实机记录 · 待执行
 
 |设备及版本|十分钟时间段|两角色及网络|平均 FPS、p50/p95/p99、内存、档位变化|结论|
