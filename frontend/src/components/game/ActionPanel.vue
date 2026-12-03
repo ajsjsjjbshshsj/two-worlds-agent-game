@@ -1,47 +1,15 @@
 <script setup lang="ts">
 import { reactive, watch } from 'vue'
 import { validParameter, type Action, type ParameterValue } from '../../types/game'
-const props = defineProps<{ actions: Action[]; disabled: boolean }>(),
+import { actionLabel, fieldLabel, parameterChoiceLabel } from './game-labels'
+const props = defineProps<{
+    actions: Action[]
+    disabled: boolean
+    busy?: boolean
+    clues?: readonly { id: string; text: string }[]
+  }>(),
   emit = defineEmits<{ command: [id: string, args: Record<string, unknown>] }>()
 const drafts = reactive<Record<string, Record<string, ParameterValue>>>({})
-const fieldNames: Record<string, string> = {
-  engine: '引擎',
-  sonar: '声呐',
-  lamp: '信号灯',
-  track: '接车轨道',
-  choice: '结局',
-}
-function choiceLabel(choice: ParameterValue) {
-  if (choice === true) return '开启'
-  if (choice === false) return '关闭'
-  return (
-    {
-      track_1: '一号轨',
-      track_2: '二号轨',
-      track_3: '三号轨',
-      rescue_detour: '绕行救援',
-      return_station: '直接归站',
-    }[String(choice)] ?? String(choice)
-  )
-}
-const names: Record<string, string> = {
-  inspect: '检查物件',
-  set_emitter: '调节发射器',
-  set_filter: '切换滤镜',
-  lock_signal: '锁定信号',
-  route_power: '调整供电',
-  repair_clock: '维修时钟',
-  confirm_route: '确认航道',
-  set_echo_gate: '调整回声闸',
-  allocate_power: '分配设备能源',
-  scan_track: '扫描轨道',
-  install_rail: '安装导轨',
-  confirm_signal: '确认信号',
-  set_platform: '选择接车轨道',
-  dispatch_train: '启动接车',
-  vote_ending: '共同决定',
-  share_clue: '分享已发现线索',
-}
 watch(
   () => props.actions,
   (actions) => {
@@ -79,9 +47,9 @@ function send(a: Action) {
       :data-action="a.id"
       @submit.prevent="send(a)"
     >
-      <h3>{{ names[a.kind] ?? a.kind }}</h3>
+      <h3>{{ actionLabel(a.kind) }}</h3>
       <label v-for="p in a.parameters" :key="p.id"
-        >{{ fieldNames[p.id] ?? p.id
+        >{{ fieldLabel(p.id)
         }}<select
           v-if="p.choices.length"
           :name="p.id"
@@ -93,8 +61,13 @@ function send(a: Action) {
           "
         >
           <option v-if="p.nullable" :value="-1">空值</option>
-          <option v-for="(choice, index) in p.choices" :key="index" :value="index">
-            {{ choiceLabel(choice) }}
+          <option
+            v-for="(choice, index) in p.choices"
+            :key="index"
+            :value="index"
+            :data-choice="String(choice)"
+          >
+            {{ parameterChoiceLabel(p.id, choice, index, clues) }}
           </option></select
         ><input
           v-else-if="p.value_type === 'boolean'"
@@ -129,7 +102,7 @@ function send(a: Action) {
         type="submit"
         :disabled="disabled || !a.parameters.every((p) => validParameter(p, drafts[a.id]?.[p.id]))"
       >
-        确认 {{ names[a.kind] ?? a.kind }}
+        {{ busy ? '正在提交…' : '确认 ' + actionLabel(a.kind) }}
       </button>
     </form>
   </section>

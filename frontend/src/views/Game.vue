@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { defineAsyncComponent, watch, inject, ref, onBeforeUnmount, onMounted, type Ref } from 'vue'
+import {
+  defineAsyncComponent,
+  nextTick,
+  watch,
+  inject,
+  ref,
+  onBeforeUnmount,
+  onMounted,
+  type Ref,
+} from 'vue'
 import { useRoute, RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import SpaceShell from '../components/SpaceShell.vue'
 import SceneRenderer from '../components/game/SceneRenderer.vue'
@@ -10,9 +19,14 @@ import SignalPanel from '../components/game/SignalPanel.vue'
 import TidePanel from '../components/game/TidePanel.vue'
 import StarlineEchoPanel from '../components/game/StarlineEchoPanel.vue'
 import StarlineSurveyPanel from '../components/game/StarlineSurveyPanel.vue'
-import GameCutscenes from '../3d/cutscenes/GameCutscenes.vue'
+import GameSectionTabs, { type GameSection } from '../components/game/GameSectionTabs.vue'
+import NpcDrawer from '../components/game/NpcDrawer.vue'
+import { allowStationDownload, type SceneNavigator } from '../3d/core/quality'
 import { useGameStore } from '../stores/game'
 import { useIdentityStore } from '../stores/identity'
+import { roleName, sceneLabel, storyTitle } from '../components/game/story-labels'
+const demo = import.meta.env.VITE_DEMO_MODE === 'true'
+const GameCutscenes = defineAsyncComponent(() => import('../3d/cutscenes/GameCutscenes.vue'))
 const StationPreview =
   import.meta.env.DEV || import.meta.env.VITE_STARLINE_3D === '1'
     ? defineAsyncComponent(() => import('../3d/StationPreview.vue'))
@@ -21,6 +35,25 @@ const route = useRoute(),
   game = useGameStore(),
   identity = useIdentityStore()
 const offline = inject<Ref<boolean>>('twoworlds-offline', ref(navigator.onLine === false))
+const connection = (navigator as SceneNavigator).connection
+const allow3d = ref(allowStationDownload(connection))
+const update3d = () => (allow3d.value = allowStationDownload(connection))
+const activeSection = ref<GameSection>('actions')
+watch(
+  () => game.snapshot?.completed,
+  (completed) => {
+    if (completed) activeSection.value = 'journal'
+  },
+)
+const mobile = () => window.matchMedia?.('(max-width: 760px)').matches
+async function withFeedback(submit: () => unknown) {
+  const id = game.snapshot?.id
+  await submit()
+  if (mobile() && id && game.snapshot?.id === id) {
+    await nextTick()
+    document.getElementById('game-status')?.scrollIntoView({ block: 'start' })
+  }
+}
 const syncLabels = {
   idle: '',
   connecting: '正在同步最新进度…',
@@ -33,6 +66,7 @@ const syncLabels = {
 watch(
   () => route.params.saveId,
   (id) => {
+    activeSection.value = 'actions'
     if (typeof id === 'string') void game.open(id)
   },
   { immediate: true },
@@ -49,12 +83,18 @@ function warnUnload(event: BeforeUnloadEvent) {
     event.returnValue = true
   }
 }
-onMounted(() => window.addEventListener('beforeunload', warnUnload))
+onMounted(() => {
+  window.addEventListener('beforeunload', warnUnload)
+  connection?.addEventListener('change', update3d)
+})
 onBeforeUnmount(() => {
+  connection?.removeEventListener('change', update3d)
   window.removeEventListener('beforeunload', warnUnload)
   game.reset()
 })
-function focusDevice(id: string) {
+async function focusDevice(id: string) {
+  activeSection.value = 'devices'
+  await nextTick()
   const target = document.getElementById('device-' + id)
   target?.focus()
   target?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
@@ -78,8 +118,11 @@ function discardOriginal() {
     <h1>我的世界</h1>
     <nav v-if="game.snapshot" class="game-jumps" aria-label="游戏分区">
       <a href="#game-scene">场景</a><a href="#game-status">进度与回执</a>
-      <a v-if="!game.snapshot.completed" href="#game-actions">行动</a>
-      <a href="#game-information">设备与线索</a><a href="#game-audio">声音与字幕</a>
+      <a v-if="!game.snapshot.completed" href="#pane-actions" @click="activeSection = 'actions'"
+        >行动</a
+      >
+      <a href="#game-information" @click="activeSection = 'devices'">设备与线索</a
+      ><a href="#game-audio">声音与字幕</a>
     </nav>
     <section id="game-status" tabindex="-1" aria-label="同步与待确认操作">
       <p v-if="game.loading" role="status">正在读取个人快照…</p>
@@ -129,15 +172,25 @@ function discardOriginal() {
       :ready="!offline && (game.realtime === 'live' || (game.realtime === 'http' && game.canAct))"
       @session-expired="identity.expireSession" />
     <template v-if="game.snapshot"
-      ><section data-test="save-entry">
+      ><section
+        data-test="save-entry"
+        :data-script="game.snapshot.script_id"
+        :data-role="game.snapshot.role"
+        :data-scene="game.snapshot.scene_id"
+        :data-version="game.snapshot.version"
+        :data-content-version="game.snapshot.script_version"
+      >
         <p>
-          {{ game.snapshot.script_id }} · 角色 {{ game.snapshot.role.toUpperCase() }} ·
-          {{ game.snapshot.scene_id }} · 内容 {{ game.snapshot.script_version }} · 进度
-          {{ game.snapshot.version }}
+          {{ storyTitle(game.snapshot.script_id) }} ·
+          {{ roleName(game.snapshot.script_id, game.snapshot.role) }} ·
+          {{ sceneLabel(game.snapshot.script_id, game.snapshot.scene_id) }} · 第
+          {{ game.snapshot.version }} 步
         </p>
         <p class="notice">
-          {{ game.snapshot.completed ? '已完成，共同结局已确认' : '仅在服务端确认后改变世界' }} ·
-          T11.2 原型 · 支持音频与字幕，正式素材与完整演出待后续。
+          {{ game.snapshot.completed ? '已完成，共同结局已确认' : '仅在服务端确认后改变世界' }}
+          <template v-if="demo">
+            · T11.2 原型 · 支持音频与字幕，正式素材与完整演出待后续。</template
+          >
         </p>
         <RouterLink class="action-link" :to="'/pairs/' + game.snapshot.pair_id + '/library'"
           >返回书架 →</RouterLink
@@ -145,7 +198,10 @@ function discardOriginal() {
       </section>
       <StationPreview
         v-if="
-          StationPreview && route.query.preview === '3d' && game.snapshot.script_id === 'starline'
+          StationPreview &&
+          allow3d &&
+          route.query.preview === '3d' &&
+          game.snapshot.script_id === 'starline'
         "
         :key="
           [
@@ -159,52 +215,60 @@ function discardOriginal() {
         :connected="game.realtime === 'live' || game.realtime === 'http'"
         @focus-device="focusDevice"
       />
-      <SceneRenderer
-        id="game-scene"
-        tabindex="-1"
-        :snapshot="game.snapshot"
-        :session-generation="identity.sessionGeneration"
-        @session-expired="identity.expireSession"
-        @focus-device="focusDevice"
-      />
-      <SignalPanel
-        v-if="game.snapshot.personal.lighthouse_signal"
-        :signal="game.snapshot.personal.lighthouse_signal"
-        :role="game.snapshot.role"
-        :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
-        @command="game.submitSignal"
-      />
-      <TidePanel
-        v-if="game.snapshot.personal.lighthouse_tide"
-        :tide="game.snapshot.personal.lighthouse_tide"
-        :role="game.snapshot.role"
-        :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
-        @command="game.submitTide"
-      />
-      <StarlineEchoPanel
-        v-if="game.snapshot.personal.starline_echo"
-        :echo="game.snapshot.personal.starline_echo"
-        :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
-        @command="game.submitEcho"
-      />
-      <StarlineSurveyPanel
-        v-if="game.snapshot.personal.starline_survey"
-        :survey="game.snapshot.personal.starline_survey"
-        :scene-id="game.snapshot.scene_id"
-        :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
-        @command="game.submitSurvey"
-      />
-      <div class="game-columns">
-        <ActionPanel
-          id="game-actions"
+      <div class="game-sticky-scene">
+        <SceneRenderer
+          id="game-scene"
           tabindex="-1"
-          v-if="!game.snapshot.completed"
-          :actions="game.snapshot.available_actions"
-          :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
-          @command="game.submit"
+          :snapshot="game.snapshot"
+          :session-generation="identity.sessionGeneration"
+          @session-expired="identity.expireSession"
+          @focus-device="focusDevice"
         />
+      </div>
+      <GameSectionTabs :active="activeSection" @select="activeSection = $event" />
+      <div class="game-columns" :data-mobile-pane="activeSection">
+        <div id="pane-actions" class="game-pane game-action-pane" tabindex="-1">
+          <SignalPanel
+            v-if="game.snapshot.personal.lighthouse_signal"
+            :signal="game.snapshot.personal.lighthouse_signal"
+            :role="game.snapshot.role"
+            :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
+            @command="(...args) => withFeedback(() => game.submitSignal(...args))"
+          />
+          <TidePanel
+            v-if="game.snapshot.personal.lighthouse_tide"
+            :tide="game.snapshot.personal.lighthouse_tide"
+            :role="game.snapshot.role"
+            :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
+            @command="(command, args) => withFeedback(() => game.submitTide(command, args))"
+          />
+          <StarlineEchoPanel
+            v-if="game.snapshot.personal.starline_echo"
+            :echo="game.snapshot.personal.starline_echo"
+            :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
+            @command="(command, args) => withFeedback(() => game.submitEcho(command, args))"
+          />
+          <StarlineSurveyPanel
+            v-if="game.snapshot.personal.starline_survey"
+            :survey="game.snapshot.personal.starline_survey"
+            :scene-id="game.snapshot.scene_id"
+            :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
+            @command="(command, args) => withFeedback(() => game.submitSurvey(command, args))"
+          />
+
+          <ActionPanel
+            :clues="game.snapshot.personal.clues"
+            id="game-actions"
+            tabindex="-1"
+            v-if="!game.snapshot.completed"
+            :actions="game.snapshot.available_actions"
+            :busy="game.busy"
+            :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
+            @command="(command, args) => withFeedback(() => game.submit(command, args))"
+          />
+        </div>
         <div id="game-information" tabindex="-1" class="game-information">
-          <section class="resource-panel">
+          <section id="pane-devices" class="resource-panel game-pane">
             <h2>我的设备</h2>
             <Device
               v-for="(fields, id) in game.snapshot.personal.devices"
@@ -215,17 +279,33 @@ function discardOriginal() {
             <h2>当前观察</h2>
             <p v-for="o in game.snapshot.personal.observations" :key="o.topic">{{ o.text }}</p>
           </section>
-          <section class="resource-panel">
+          <section id="pane-clues" class="resource-panel game-pane">
             <h2>我的私人线索</h2>
             <p v-if="!game.snapshot.personal.clues.length">尚未发现私人线索。</p>
             <p v-for="c in game.snapshot.personal.clues" :key="c.id">{{ c.text }}</p>
             <h2>已公开线索</h2>
             <p v-for="c in game.snapshot.public.clues" :key="c.id">{{ c.text }}</p>
+          </section>
+          <section id="pane-journal" class="resource-panel game-pane">
             <h2>共同事件</h2>
             <p v-for="e in game.snapshot.public.events" :key="e.ordinal">{{ e.text }}</p>
             <h2 v-if="game.snapshot.completed">共同回顾</h2>
             <p>{{ game.snapshot.public.recap.summary }}</p>
-            <p v-for="m in game.snapshot.public.recap.milestones" :key="m.ordinal">{{ m.text }}</p>
+            <NpcDrawer
+              v-if="game.snapshot.personal.npc"
+              :key="
+                [
+                  identity.sessionGeneration,
+                  game.snapshot.id,
+                  game.snapshot.role,
+                  game.snapshot.scene_id,
+                ].join('/')
+              "
+              :npc="game.snapshot.personal.npc"
+              :dialogue="game.snapshot.personal.dialogue"
+              :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
+              @question="(question) => withFeedback(() => game.submitTalk(question))"
+            />
           </section>
         </div>
       </div>

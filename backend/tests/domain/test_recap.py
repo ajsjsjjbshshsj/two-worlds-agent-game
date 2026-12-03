@@ -423,6 +423,14 @@ def test_real_recap_survives_truncation_and_both_roles_see_same_public_view(
     assert (
         a.public == b.public and a.public.recap == result and a.public.ending == ending
     )
+    assert [event.ordinal for event in a.public.events] == [
+        step.ordinal for step in result.milestones
+    ]
+    assert all(event.kind != "vote_changed" for event in a.public.events)
+    displayed = [event.text for event in a.public.events]
+    assert script.clues[0].text not in displayed
+    assert result.summary not in displayed
+    assert displayed[-1] == "双方已确认共同结局。"
     assert a.personal != b.personal and state.model_dump() == before
     assert "b_sea_chart" not in a.model_dump_json()
     assert script.clues[1].text not in a.model_dump_json()

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.routing import APIRoute
 
 from twoworlds.api.auth import Authenticated, current_identity
-from twoworlds.api.schemas.saves import CreateSave
+from twoworlds.api.schemas.saves import CreateSave, ReplaySave
 from twoworlds.api.schemas.commands import SubmitCommand
 from twoworlds.application.commands import RequestId, ReceiptFound, ReceiptMissing
 from twoworlds.application.identity import IdentityError
@@ -71,6 +71,18 @@ def list_saves(
     identity: Authenticated = Depends(current_identity),
 ):
     return request.app.state.save_service.list_saves(identity.account.id, pair_id)
+
+
+@router.post("/api/saves/{save_id}/replay", response_model=SaveSnapshot)
+def replay_save(
+    save_id: str,
+    body: ReplaySave,
+    request: Request,
+    identity: Authenticated = Depends(current_identity),
+):
+    return request.app.state.save_service.replay(
+        identity.account.id, save_id, body.script_version
+    )
 
 
 @router.get("/api/saves/{save_id}", response_model=SaveSnapshot)

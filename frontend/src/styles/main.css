@@ -833,6 +833,56 @@ input[type='range'] {
 .game-columns {
   margin-top: 24px;
 }
+.game-mobile-tabs {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .game-mobile-tabs {
+    position: sticky;
+    bottom: env(safe-area-inset-bottom, 0px);
+    z-index: 3;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px;
+    background: #091725;
+  }
+  .game-mobile-tabs button {
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: 4px;
+  }
+  .game-mobile-tabs button[aria-pressed='true'] {
+    outline: 2px solid var(--gold);
+    outline-offset: -2px;
+    font-weight: 700;
+  }
+  .game-columns[data-mobile-pane] .game-pane {
+    display: none;
+  }
+  .game-columns[data-mobile-pane='actions'] #pane-actions,
+  .game-columns[data-mobile-pane='devices'] #pane-devices,
+  .game-columns[data-mobile-pane='clues'] #pane-clues,
+  .game-columns[data-mobile-pane='journal'] #pane-journal {
+    display: block;
+  }
+  #game-status {
+    scroll-margin-top: 16px;
+  }
+}
+
+@media (max-width: 760px) and (min-height: 640px) {
+  .game-sticky-scene {
+    position: sticky;
+    z-index: 2;
+    top: env(safe-area-inset-top, 0px);
+    background: #091725;
+  }
+  .game-sticky-scene .scene-stage > svg {
+    max-height: 28dvh;
+  }
+}
 .game-columns:has(> .game-information:only-child) {
   grid-template-columns: minmax(0, 1fr);
 }

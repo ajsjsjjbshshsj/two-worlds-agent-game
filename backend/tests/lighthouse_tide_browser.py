@@ -7,7 +7,10 @@ from tests.lighthouse_signal_browser import complete_signal, game_pages, serve
 
 def choose(page, kind, name, value):
     form = page.locator(f'form[data-kind="{kind}"]')
-    form.locator(f'select[name="{name}"]').select_option(label=value)
+    control = form.locator(f'select[name="{name}"]')
+    option = control.locator(f'option[data-choice="{value}"]')
+    expect(option).to_have_count(1)
+    control.select_option(value=option.get_attribute("value"))
     form.get_by_role("button").click()
 
 
@@ -88,12 +91,12 @@ def play(root, api, ui, *, decorate=None, init_script=None, rejected=None):
                 choose(page, "vote_ending", "choice", ending)
                 both_see(version)
             for page in pages:
-                expect(page.locator('[data-test="save-entry"]')).to_contain_text(
-                    "completed"
+                expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+                    "data-scene", "completed"
                 )
                 page.reload()
-                expect(page.locator('[data-test="save-entry"]')).to_contain_text(
-                    "completed"
+                expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+                    "data-scene", "completed"
                 )
                 summary = (
                     "双方选择立即引航"

@@ -16,6 +16,7 @@ const resourceMessages: Record<string, string> = {
   SCRIPT_NOT_FOUND: '此内容版本尚未发布或不可用，请返回书架。',
   SCRIPT_VERSION_CONFLICT: '已有存档绑定旧版本，请刷新书架并继续原存档。',
   PAIR_NOT_READY: '请等待搭档加入后再开始。',
+  SAVE_NOT_COMPLETED: '通关后才可以重新开始。',
   SESSION_UNCONFIRMED: '正在确认会话，请稍后再试。',
   INVALID_CREDENTIALS: '邮箱或密码错误。',
   CSRF_REJECTED: '请求来源未获授权，请检查前后端地址配置。',

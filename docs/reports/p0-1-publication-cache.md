@@ -26,6 +26,20 @@ Windows 回环 HTTP 的实际采样。改前取自独立的干净基线工作树
 
 ## 复现
 
+### 8080 Demo 重建实测
+
+PR #80 合并到 `10c5332` 后，在原项目执行 `docker compose -f compose.demo.yml up -d --build`。通过 8080 使用合成测试账号、真实 SQLite 和 327 字节 PNG，各测 10 次。保持同一套已封存内容和同一个 SQLite 数据卷，比较 Windows 绑定挂载与 Linux 命名卷的只读挂载。所有数据均为客户端端到端耗时。
+
+|端点|Windows 绑定挂载最大值|Linux 命名卷最大值|目标|
+|---|---:|---:|---:|
+|热剧本目录|169.19 ms|2.61 ms|<200 ms|
+|提交普通检查命令|163.35 ms|37.04 ms|<100 ms|
+|读取角色拥有的 PNG|324.72 ms|7.07 ms|<100 ms|
+
+两次均记录了 `API latency route=/api/scripts` 与 `API latency route=/api/saves/{save_id}/commands`。本机最终配置使用本地忽略的 `work/compose.demo.cache-check.yml`，在原配置上将生成的内容目录改挂为只读命名卷。单独用默认文件重建会回到 Windows 绑定挂载。生成内容或审查状态变化时，应重新生成并用新卷切换，原始源目录保留。
+
+### 回环基准
+
 从 `backend` 执行 `uv run --locked python -m tests.publication_benchmark`。脚本生成 6 个隔离测试发布（两剧本各 1.0.0、1.1.0、1.2.0）并启动本机 FastAPI、SQLite 服务。HTTP 样本经回环连接，真实创建双人房间并提交普通检查命令。冷启动从 Python 子进程开始计至 `/health/ready`，不含发布夹具生成；目录首次读取另计。每个热接口各 15 次。媒体使用 70 字节合成 PNG。结果不含生产数据、生产负载、外部 AI 等待或实际网络往返。
 
 ## 代码阅读顺序

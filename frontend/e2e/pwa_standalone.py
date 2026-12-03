@@ -89,8 +89,8 @@ def run():
             ).to_be_visible()
             installed.goto(game_url)
             expect(installed.locator("#game-actions button").first).to_be_enabled()
-            expect(installed.locator("[data-test=save-entry]")).to_contain_text(
-                "进度 0"
+            expect(installed.locator("[data-test=save-entry]")).to_have_attribute(
+                "data-version", "0"
             )
             (OUT / "standalone-results.json").write_text(
                 json.dumps(

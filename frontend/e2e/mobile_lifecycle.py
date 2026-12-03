@@ -195,16 +195,22 @@ def run():
             page.wait_for_function("!probe.plays.at(-1).element.paused")
             # Only a successful fresh command, not authorization or repeated reads, plays the SFX.
             actions.locator("[data-kind=inspect] button").first.tap()
-            expect(page.locator("[data-test=save-entry]")).to_contain_text("进度 1")
+            expect(page.locator("[data-test=save-entry]")).to_have_attribute(
+                "data-version", "1"
+            )
             expect(actions.locator("[data-kind=set_emitter] button")).to_be_enabled()
             assert page.evaluate("probe.plays.filter(x=>!x.loop).length") == 0
             command(partner, path, 1, "inspect", {"target": "sea_chart"})
-            expect(page.locator("[data-test=save-entry]")).to_contain_text("进度 2")
+            expect(page.locator("[data-test=save-entry]")).to_have_attribute(
+                "data-version", "2"
+            )
             action = actions.locator("[data-kind=set_emitter]")
-            action.locator("[name=angle]").select_option(label="90")
-            action.locator("[name=pattern]").select_option(label="pulse")
+            action.locator("[name=angle]").select_option(label="90°")
+            action.locator("[name=pattern]").select_option(label="脉冲")
             action.locator("button").tap()
-            expect(page.locator("[data-test=save-entry]")).to_contain_text("进度 3")
+            expect(page.locator("[data-test=save-entry]")).to_have_attribute(
+                "data-version", "3"
+            )
             page.wait_for_function("probe.plays.filter(x=>!x.loop).length === 1")
             page.get_by_role("button", name="重新读取 / 获取搭档进度").tap()
             expect(actions.locator("[data-kind=set_emitter] button")).to_be_enabled()
@@ -220,8 +226,8 @@ def run():
                 route.abort("failed")
 
             page.route("**" + path + "/commands", lose_response, times=1)
-            action.locator("[name=angle]").select_option(label="0")
-            action.locator("[name=pattern]").select_option(label="pulse")
+            action.locator("[name=angle]").select_option(label="0°")
+            action.locator("[name=pattern]").select_option(label="脉冲")
             action.locator("button").tap()
             expect(page.locator("#game-status")).to_contain_text("原 UUID 已保留")
             assert captured
@@ -241,7 +247,9 @@ def run():
             page.evaluate("testVisibility(false)")
             expect(actions.locator("button:enabled")).to_have_count(0)
             ctx.set_offline(False)
-            expect(page.locator("[data-test=save-entry]")).to_contain_text("进度 5")
+            expect(page.locator("[data-test=save-entry]")).to_have_attribute(
+                "data-version", "5"
+            )
             expect(page.locator("#game-status")).to_contain_text("服务器已确认原操作")
             expect(actions.locator("[data-kind=set_emitter] button")).to_be_enabled()
             page.wait_for_function("navigator.onLine")
@@ -258,10 +266,12 @@ def run():
 
             # Moving to repair removes the calibration transcript, retains the authorized bed.
             page.emulate_media(reduced_motion="no-preference")
-            action.locator("[name=angle]").select_option(label="90")
-            action.locator("[name=pattern]").select_option(label="pulse")
+            action.locator("[name=angle]").select_option(label="90°")
+            action.locator("[name=pattern]").select_option(label="脉冲")
             action.locator("button").tap()
-            expect(page.locator("[data-test=save-entry]")).to_contain_text("进度 6")
+            expect(page.locator("[data-test=save-entry]")).to_have_attribute(
+                "data-version", "6"
+            )
             enable.tap()
             page.wait_for_function("!probe.plays.at(-1).element.paused")
             old_url = page.evaluate("probe.plays.at(-1).url")
@@ -295,7 +305,9 @@ def run():
             partner_email = partner.get("/api/me").json()["account"]["email"]
             login(page, partner_email, password)
             page.goto(base + path.removeprefix("/api"))
-            expect(page.locator("[data-test=save-entry]")).to_contain_text("角色 B")
+            expect(page.locator("[data-test=save-entry]")).to_have_attribute(
+                "data-role", "b"
+            )
             expect(
                 subtitles.get_by_text("发射器档位机械声", exact=False)
             ).to_have_count(0)

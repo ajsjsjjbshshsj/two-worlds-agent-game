@@ -23,11 +23,12 @@ export const useLibraryStore = defineStore('library', () => {
     error = ref<{ code: string; message: string } | null>(null)
   let epoch = 0,
     reading = 0
+  const progressReady = ref(false)
   function reset() {
     epoch++
     reading++
     pairId.value = null
-    scripts.value = []
+    progressReady.value = false
     saves.value = []
     entry.value = null
     loading.value = false
@@ -41,8 +42,11 @@ export const useLibraryStore = defineStore('library', () => {
     error.value = { code: problem.code, message: problem.message }
   }
   async function load(id: string) {
-    reset()
+    if (pairId.value !== id) reset()
+    else if (busy.value) return
+    else epoch++
     pairId.value = id
+    error.value = null
     if (!identity.authenticated) return
     const current = epoch
     loading.value = true
@@ -51,40 +55,27 @@ export const useLibraryStore = defineStore('library', () => {
       if (current !== epoch) return
       if (
         progress.some((s) => s.pair_id !== id) ||
-        new Set(progress.map((s) => s.script_id)).size !== progress.length
+        new Set(progress.map((s) => s.id)).size !== progress.length ||
+        new Set(catalog.map((s) => s.id + '@' + s.content_version)).size !== catalog.length
       )
         invalidResponse()
-      const latest = new Map<string, ScriptMetadata>()
-      for (const metadata of catalog) {
-        const previous = latest.get(metadata.id)
-        if (!previous || newerVersion(metadata.content_version, previous.content_version))
-          latest.set(metadata.id, metadata)
-      }
-      // In local Demo, a new room can start either playable edition. Once a save
-      // exists, show one card pinned to that room’s version.
-      if (import.meta.env.VITE_DEMO_MODE === 'true') {
-        scripts.value = catalog.filter((metadata) => {
-          const save = progress.find((item) => item.script_id === metadata.id)
-          if (!save) return true
-          const pinned = catalog.find(
-            (item) => item.id === metadata.id && item.content_version === save.script_version,
-          )
-          return metadata === (pinned ?? latest.get(metadata.id))
-        })
-      } else {
-        scripts.value = [...latest.values()].sort((a, b) => a.id.localeCompare(b.id))
-      }
-      saves.value = progress
+      scripts.value = catalog
+      saves.value = [...progress].sort(
+        (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+      )
+      progressReady.value = true
     } catch (cause) {
       if (current === epoch) fail(cause)
     } finally {
       if (current === epoch) loading.value = false
     }
   }
-  async function open(scriptId: string, version?: string) {
+  async function open(scriptId: string, version?: string, archiveId?: string) {
     const id = pairId.value
-    if (!identity.authenticated || !id || busy.value || loading.value) return null
-    const old = saves.value.find((s) => s.script_id === scriptId),
+    if (!identity.authenticated || !id || busy.value || !progressReady.value) return null
+    const old = saves.value.find(
+        (s) => s.script_id === scriptId && (!archiveId || s.id === archiveId),
+      ),
       metadata = scripts.value.find(
         (s) => s.id === scriptId && (!version || s.content_version === version),
       )
@@ -92,7 +83,7 @@ export const useLibraryStore = defineStore('library', () => {
       fail(new ApiError(422, 'PAIR_NOT_READY', false))
       return null
     }
-    if (!old && !metadata) return null
+    if (!old && (!metadata || archiveId)) return null
     const current = epoch
     busy.value = true
     error.value = null
@@ -110,6 +101,38 @@ export const useLibraryStore = defineStore('library', () => {
           (result.id !== old.id ||
             result.script_version !== old.script_version ||
             result.version < old.version))
+      )
+        invalidResponse()
+      entry.value = result
+      return result.id
+    } catch (cause) {
+      if (current === epoch) fail(cause)
+      return null
+    } finally {
+      if (current === epoch) busy.value = false
+    }
+  }
+  async function replay(saveId: string, version: string) {
+    const previous = saves.value.find((save) => save.id === saveId && save.completed)
+    if (!previous || !progressReady.value || !identity.authenticated || busy.value) return null
+    if (
+      version !== previous.script_version &&
+      !scripts.value.some(
+        (edition) => edition.id === previous.script_id && edition.content_version === version,
+      )
+    )
+      return null
+    const current = epoch
+    busy.value = true
+    error.value = null
+    try {
+      const result = await libraryApi.replay(saveId, version)
+      if (current !== epoch) return null
+      if (
+        result.id === saveId ||
+        result.pair_id !== previous.pair_id ||
+        result.script_id !== previous.script_id ||
+        result.script_version !== version
       )
         invalidResponse()
       entry.value = result
@@ -151,14 +174,27 @@ export const useLibraryStore = defineStore('library', () => {
     load,
     open,
     read,
-    cards: computed(() =>
-      scripts.value.map((metadata) => ({
-        script: metadata,
-        save:
-          saves.value.find((s) => s.pair_id === pairId.value && s.script_id === metadata.id) ??
-          null,
-      })),
-    ),
+    progressReady,
+    replay,
+    cards: computed(() => {
+      const grouped = new Map<string, ScriptMetadata[]>()
+      for (const script of scripts.value) {
+        const editions = grouped.get(script.id) ?? []
+        editions.push(script)
+        grouped.set(script.id, editions)
+      }
+      return [...grouped.values()].map((editions) => {
+        editions.sort((a, b) => (newerVersion(a.content_version, b.content_version) ? -1 : 1))
+        const available = saves.value.filter(
+          (save) => save.pair_id === pairId.value && save.script_id === editions[0]!.id,
+        )
+        const save = available[0] ?? null
+        const script =
+          editions.find((edition) => edition.content_version === save?.script_version) ??
+          editions[0]!
+        return { script, save, editions, archives: available.slice(1) }
+      })
+    }),
     reset,
   }
 })

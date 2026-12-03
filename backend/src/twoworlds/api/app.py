@@ -155,6 +155,8 @@ def create_app(
     verification_secret: str,
     cookie_secure: bool = False,
     enable_email_account_routes: bool = True,
+    show_unreleased: bool = False,
+    api_docs: bool = True,
     rate_policies=None,
     rate_max_keys=10000,
     websocket_timing: WebSocketTiming | None = None,
@@ -218,6 +220,7 @@ def create_app(
                     store,
                     narrative_limits=narrative_limits,
                     narrative_gateway=gateway,
+                    show_unreleased=show_unreleased,
                     **({"clock": clock} if clock is not None else {}),
                 )
                 yield
@@ -230,7 +233,13 @@ def create_app(
             finally:
                 repository.close()
 
-    app = FastAPI(lifespan=lifespan, redirect_slashes=False)
+    app = FastAPI(
+        lifespan=lifespan,
+        redirect_slashes=False,
+        docs_url="/docs" if api_docs else None,
+        redoc_url="/redoc" if api_docs else None,
+        openapi_url="/openapi.json" if api_docs else None,
+    )
 
     @app.get("/health/live", include_in_schema=False)
     def live():

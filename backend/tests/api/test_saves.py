@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from tests.api.test_pairs import account, auth, create, failure, join
+from tests.contracts.support import Platform, lighthouse_to_decision
 from tests.identity_support import RELAXED_POLICIES, TEST_SECRET, FakeEmailSender
 from tests.storage.conftest import sqlite_repository_factory  # noqa: F401
 from twoworlds.api.app import create_app
@@ -25,7 +26,7 @@ def save_apps(save_repository_factory, published_story):
     clock = datetime(2026, 11, 15, tzinfo=timezone.utc)
     with ExitStack() as stack:
 
-        def factory(repository=None):
+        def factory(repository=None, *, show_unreleased=False):
             repo = repository if repository is not None else save_repository_factory()
             app = create_app(
                 repository=repo,
@@ -35,6 +36,7 @@ def save_apps(save_repository_factory, published_story):
                 email_sender=FakeEmailSender(),
                 verification_secret=TEST_SECRET,
                 rate_policies=RELAXED_POLICIES,
+                show_unreleased=show_unreleased,
             )
             return stack.enter_context(TestClient(app)), repo
 
@@ -66,8 +68,6 @@ def test_catalog_is_metadata_only_stably_sorted_and_drafts_hidden(save_apps):
     catalog = response.json()
     assert [(s["id"], s["content_version"]) for s in catalog] == [
         ("alpha", "1.0.0"),
-        ("lighthouse", "1.0.0"),
-        ("lighthouse", "1.2.0"),
         ("lighthouse", "1.10.0"),
     ]
     assert all(set(s) == set(type(script.metadata).model_fields) for s in catalog)
@@ -76,6 +76,82 @@ def test_catalog_is_metadata_only_stably_sorted_and_drafts_hidden(save_apps):
     assert all(asset.path not in response.text for asset in script.media)
     assert '"facts"' not in response.text and '"actions"' not in response.text
     assert "starline" not in response.text
+
+
+def test_catalog_hides_starline_preview_unless_explicitly_enabled(save_apps):
+    factory, _, publish, _ = save_apps
+    publish(identifier="starline")
+    publish(identifier="starline", version="1.2.0", source_version="1.2.0")
+    default, _ = factory()
+    preview, _ = factory(show_unreleased=True)
+    assert [
+        (s["id"], s["content_version"]) for s in default.get("/api/scripts").json()
+    ] == [
+        ("lighthouse", "1.0.0"),
+        ("starline", "1.0.0"),
+    ]
+    assert [
+        (s["id"], s["content_version"]) for s in preview.get("/api/scripts").json()
+    ] == [
+        ("lighthouse", "1.0.0"),
+        ("starline", "1.0.0"),
+        ("starline", "1.2.0"),
+    ]
+
+
+def test_completed_save_can_replay_or_upgrade_without_overwriting_history(save_apps):
+    factory, _, publish, _ = save_apps
+    publish(version="2.0.0")
+    client, repo = factory()
+    game = Platform(client, lambda: None)
+    a, b, pair = game.pair()
+    save = game.save(a, pair)
+    path = f"/api/saves/{save['id']}/replay"
+    failure(
+        client.post(path, headers=a.headers, json={"script_version": "1.0.0"}),
+        409,
+        "SAVE_NOT_COMPLETED",
+    )
+    save = lighthouse_to_decision(game, a, b, save)
+    save = game.accept(a, save, "vote_ending", {"choice": "guide_now"})
+    save = game.accept(b, save, "vote_ending", {"choice": "guide_now"})
+    original = repo.get_save(save["id"])
+    outsider = game.account("visitor")
+    failure(
+        client.post(path, headers=outsider.headers, json={"script_version": "1.0.0"}),
+        404,
+        "SAVE_NOT_FOUND",
+    )
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = tuple(
+            pool.map(
+                lambda actor: client.post(
+                    path, headers=actor.headers, json={"script_version": "1.0.0"}
+                ),
+                (a, b),
+            )
+        )
+    assert all(response.status_code == 200 for response in responses)
+    first, second = (response.json() for response in responses)
+    assert first["id"] == second["id"] != save["id"]
+    assert first["version"] == second["version"] == 0
+    assert (first["role"], second["role"]) == ("a", "b")
+    upgraded = client.post(path, headers=a.headers, json={"script_version": "2.0.0"})
+    assert upgraded.status_code == 200
+    assert upgraded.json()["script_version"] == "2.0.0"
+    assert upgraded.json()["id"] not in (first["id"], save["id"])
+    assert (
+        game.accept(a, first, "inspect", {"target": "maintenance_log"})["version"] == 1
+    )
+    assert repo.get_save(save["id"]) == original
+    rows = client.get(
+        "/api/saves", headers=b.headers, params={"pair_id": pair["id"]}
+    ).json()
+    assert {row["id"] for row in rows} == {
+        save["id"],
+        first["id"],
+        upgraded.json()["id"],
+    }
 
 
 def test_create_read_list_both_roles_and_unauthorized(save_apps):

@@ -301,6 +301,28 @@ it('switching room rejects late catalog/save responses and clears previous entry
   expect(library.cards).toEqual([])
   expect(library.entry).toBeNull()
 })
+
+it('keeps the public cards visible while refreshing the current room', async () => {
+  await authenticate()
+  let resolve!: (response: Response) => void
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(json([script]))
+      .mockResolvedValueOnce(json([summary]))
+      .mockImplementationOnce(() => new Promise<Response>((done) => (resolve = done)))
+      .mockResolvedValueOnce(json([summary])),
+  )
+  const library = useLibraryStore()
+  await library.load(pairA.id)
+  const update = library.load(pairA.id)
+  expect(library.loading).toBe(true)
+  expect(library.cards[0]?.script.title).toBe(script.title)
+  resolve(json([{ ...script, title: '更新后的故事' }]))
+  await update
+  expect(library.cards[0]?.script.title).toBe('更新后的故事')
+})
 it('401 removes session and private lists while leaving legacy storage alone', async () => {
   await authenticate()
   const identity = useIdentityStore()
@@ -408,7 +430,11 @@ it('local Demo starts the chosen edition in a new room and keeps an existing roo
     vi.stubGlobal('fetch', fetch)
     const library = useLibraryStore()
     await library.load(pairA.id)
-    expect(library.cards.map((c) => c.script.content_version)).toEqual(['1.0.0', '2.0.0'])
+    expect(library.cards).toHaveLength(1)
+    expect(library.cards[0]?.editions.map((edition) => edition.content_version)).toEqual([
+      '2.0.0',
+      '1.0.0',
+    ])
     expect(await library.open(script.id, '1.0.0')).toBe(snapshot.id)
     expect(JSON.parse(fetch.mock.calls[2]?.[1].body).script_version).toBe('1.0.0')
     await library.load(pairA.id)

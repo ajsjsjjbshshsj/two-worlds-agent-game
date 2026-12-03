@@ -75,10 +75,12 @@ def play(ui, console, restart):
             cards = page.locator('[data-test="script-card"]').filter(
                 has_text="末班星轨"
             )
-            expect(cards).to_have_count(2 if page == a else 1)
-            cards.filter(has_text="1.2.0").locator(f'[data-test="{action}"]').click()
-            expect(page.locator('[data-test="save-entry"]')).to_contain_text(
-                "内容 1.2.0"
+            expect(cards).to_have_count(1)
+            if page == a:
+                cards.locator("select").select_option("1.2.0")
+            cards.locator(f'[data-test="{action}"]').click()
+            expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+                "data-content-version", "1.2.0"
             )
         assert a.url == b.url
         pages = (a, b)
@@ -86,8 +88,11 @@ def play(ui, console, restart):
         restart()
         for page, role in ((a, "A"), (b, "B")):
             page.reload()
-            expect(page.locator('[data-test="save-entry"]')).to_contain_text(
-                f"角色 {role} · boarding", timeout=30000
+            expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+                "data-role", role.lower(), timeout=30000
+            )
+            expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+                "data-scene", "boarding"
             )
             expect(page.get_by_text("轨道回声已复核", exact=True)).to_be_visible()
             expect(page.get_by_text("施工位置 · bridge_2")).to_be_visible()
@@ -118,6 +123,7 @@ def native(scenario=play):
             TWOWORLDS_ALLOWED_ORIGINS=ui,
             TWOWORLDS_EMAIL_MODE="console",
             TWOWORLDS_AI_MODE="demo",
+            TWOWORLDS_SHOW_UNRELEASED="true",
             TWOWORLDS_VERIFICATION_SECRET=os.urandom(32).hex(),
         )
 

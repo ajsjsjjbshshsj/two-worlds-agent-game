@@ -105,6 +105,7 @@ def test_demo_server_loads_explicit_bundle_and_keeps_cookie_auth(tmp_path):
         response = client.get("/api/scripts")
         assert response.status_code == 200
         assert {item["id"] for item in response.json()} == {"lighthouse", "starline"}
+        assert {item["estimated_minutes"] for item in response.json()} == {10}
         assert client.get("/api/me").status_code == 401
 
 

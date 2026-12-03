@@ -307,13 +307,23 @@ def run():
                             )
                             != "none"
                         )
+                        if width <= 760:
+                            nav = page.get_by_role("navigation", name="手机游戏分区")
+                            expect(
+                                nav.get_by_role("button", name="设备")
+                            ).to_have_attribute("aria-pressed", "true")
+                            expect(page.locator("#pane-actions")).to_be_hidden()
+                            nav.get_by_role("button", name="线索").click()
+                            expect(page.locator("#pane-clues")).to_be_visible()
+                            expect(page.locator("#pane-devices")).to_be_hidden()
                         page.get_by_role("link", name="行动", exact=True).click()
                         action = page.locator("#game-actions")
-                        assert (
-                            action.bounding_box()["y"]
-                            < page.locator("#game-information").bounding_box()["y"]
-                            or width >= 768
-                        )
+                        if width <= 760:
+                            expect(
+                                nav.get_by_role("button", name="行动")
+                            ).to_have_attribute("aria-pressed", "true")
+                            expect(page.locator("#pane-clues")).to_be_hidden()
+                        expect(action).to_be_visible()
                         expect(action.locator("button").first).to_be_enabled()
                     page.get_by_text("声音与字幕设置", exact=True).click()
                     page.locator("input[type=range]").first.fill("0.25")
@@ -334,9 +344,9 @@ def run():
                         before = len(model["commands"])
                         page.locator("#game-actions select").first.select_option("1")
                         page.locator("#game-actions button[type=submit]").first.click()
-                        expect(page.locator("[data-test=save-entry]")).to_contain_text(
-                            "进度 8"
-                        )
+                        expect(
+                            page.locator("[data-test=save-entry]")
+                        ).to_have_attribute("data-version", "8")
                         assert len(model["commands"]) == before + 1
                         assert model["commands"][-1]["expected_version"] == 7
                         if story == "lighthouse":

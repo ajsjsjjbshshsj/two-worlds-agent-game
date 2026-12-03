@@ -56,3 +56,13 @@ def ensure_indexes(database: Database) -> None:
             ),
         ]
     )
+    database.replays.create_indexes(
+        [
+            IndexModel(
+                [("replay_of", ASCENDING), ("script_version", ASCENDING)],
+                unique=True,
+                name="replay_origin_version_unique",
+            ),
+            IndexModel([("pair_id", ASCENDING)], name="replay_pair"),
+        ]
+    )

@@ -30,6 +30,7 @@ services:
         condition: service_healthy
     environment:
       TWOWORLDS_MODE: production
+      TWOWORLDS_SHOW_UNRELEASED: ${TWOWORLDS_SHOW_UNRELEASED:-false}
       TWOWORLDS_STORAGE_BACKEND: mongo
       MONGO_URI: ${MONGO_URI:-mongodb://mongo:27017}
       MONGO_DATABASE: ${MONGO_DATABASE:-twoworlds}

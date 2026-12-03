@@ -14,6 +14,17 @@ export interface Action {
   kind: string
   parameters: Parameter[]
 }
+export interface DialogueTurn {
+  question: string
+  answer: string
+  mode: 'demo' | 'provider' | 'fallback'
+  created_at: string
+}
+export interface NpcView {
+  name: string
+  can_talk: boolean
+  hints: { level: number; text: string }[]
+}
 export interface ImageRef {
   asset_id: string
   kind: 'image' | 'ambience' | 'sfx' | 'narration'
@@ -187,7 +198,8 @@ export interface GameSnapshot extends SaveEntry {
   }
   personal: {
     clues: { id: string; text: string }[]
-    dialogue: never[]
+    dialogue: DialogueTurn[]
+    npc?: NpcView
     devices: Record<string, Record<string, Scalar>>
     observations: { topic: string; text: string }[]
     lighthouse_signal?: LighthouseSignal
@@ -484,15 +496,32 @@ export function parseGame(v: unknown): GameSnapshot {
     for (const [key, value] of Object.entries(object(fields)))
       devices[id]![identifier(key)] = scalar(value)
   }
-  // The server can project the owner's demo turns. Game does not render them yet.
-  list(personal.dialogue, (value) => {
+  const dialogue = list(personal.dialogue, (value): DialogueTurn => {
     const turn = object(value)
     if (turn.mode !== 'demo' && turn.mode !== 'provider' && turn.mode !== 'fallback')
       return invalidResponse()
-    text(turn.question)
-    text(turn.answer)
-    date(turn.created_at)
+    return {
+      question: text(turn.question),
+      answer: text(turn.answer),
+      mode: turn.mode,
+      created_at: date(turn.created_at),
+    }
   })
+  let npc: NpcView | undefined
+  if (personal.npc_view !== undefined) {
+    const data = object(personal.npc_view)
+    if (typeof data.can_talk !== 'boolean') return invalidResponse()
+    npc = {
+      name: text(data.name),
+      can_talk: data.can_talk,
+      hints: list(data.hints, (entry) => {
+        const hint = object(entry),
+          level = integer(hint.level, 1)
+        if (level > 3) return invalidResponse()
+        return { level, text: text(hint.text) }
+      }),
+    }
+  }
   const actions = list(r.available_actions, (x) => {
     const a = object(x)
     return {
@@ -590,7 +619,8 @@ export function parseGame(v: unknown): GameSnapshot {
     },
     personal: {
       clues: clues(personal.clues),
-      dialogue: [],
+      dialogue,
+      ...(npc ? { npc } : {}),
       devices,
       ...(personal.lighthouse_signal !== undefined
         ? { lighthouse_signal: parseSignal(personal.lighthouse_signal, entry.role) }

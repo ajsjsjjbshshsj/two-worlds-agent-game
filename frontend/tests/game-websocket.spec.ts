@@ -255,7 +255,7 @@ it('rejects duplicate, out-of-order, other-role, other-save and malformed snapsh
   }
 })
 
-it('accepts projected demo dialogue and leaves the transcript out of the game view', async () => {
+it('keeps the current role’s projected dialogue available to its drawer', async () => {
   const { store, socket } = await open()
   const sample = game()
   socket.snapshot({
@@ -269,7 +269,9 @@ it('accepts projected demo dialogue and leaves the transcript out of the game vi
     },
   })
   expect(store.snapshot?.version).toBe(8)
-  expect(store.snapshot?.personal.dialogue).toEqual([])
+  expect(store.snapshot?.personal.dialogue).toEqual([
+    { question: 'my turn', answer: 'answer', mode: 'demo', created_at: '2026-11-21T00:00:00Z' },
+  ])
 })
 
 it('closes and fences sockets on save changes, page cleanup and logout', async () => {

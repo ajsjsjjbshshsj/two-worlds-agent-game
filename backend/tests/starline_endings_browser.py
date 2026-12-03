@@ -15,7 +15,12 @@ from uuid import uuid4
 
 from playwright.sync_api import expect
 
-from tests.lighthouse_signal_browser import disconnect, game_pages, serve
+from tests.lighthouse_signal_browser import (
+    disconnect,
+    game_pages,
+    serve,
+    show_game_section,
+)
 from tests.starline_survey_browser import exercise_survey
 from twoworlds.storage.sqlite import SQLiteRepository
 
@@ -82,7 +87,11 @@ def finish(pages, both_see, ending, *, thorough, api):
     both_see(24)
     submit(train, "confirm_signal")
     both_see(25)
-    expect(station.get_by_text("蓝色双闪", exact=False).first).to_be_visible()
+    show_game_section(station, "设备")
+    expect(
+        station.locator("#pane-devices").get_by_text("已确认蓝色双闪", exact=False)
+    ).to_be_visible()
+    show_game_section(station, "行动")
     expect(train.get_by_text("站台检修记录")).to_have_count(0)
     expect(station.get_by_text("列车功率板")).to_have_count(0)
 
@@ -106,7 +115,9 @@ def finish(pages, both_see, ending, *, thorough, api):
     version += 1
     both_see(version)
     for page in pages:
-        expect(page.locator('[data-test="save-entry"]')).to_contain_text("decision")
+        expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+            "data-scene", "decision"
+        )
         expect(page.get_by_text("列车已经进站", exact=False)).to_be_visible()
 
     if thorough:
@@ -134,7 +145,9 @@ def finish(pages, both_see, ending, *, thorough, api):
         version += 1
         both_see(version)
         for page in pages:
-            expect(page.locator('[data-test="save-entry"]')).to_contain_text("decision")
+            expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+                "data-scene", "decision"
+            )
         vote(train, chosen)
         version += 1
     else:
@@ -148,15 +161,21 @@ def finish(pages, both_see, ending, *, thorough, api):
     both_see(version)
     summary = "绕行救援" if ending == "rescue_detour" else "直接归站"
     for page in pages:
-        expect(page.locator('[data-test="save-entry"]')).to_contain_text("completed")
+        expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+            "data-scene", "completed"
+        )
         expect(page.get_by_text("已完成，共同结局已确认")).to_be_visible()
         expect(page.get_by_role("heading", name="共同回顾")).to_be_visible()
-        expect(page.get_by_text(summary, exact=False).first).to_be_visible()
+        expect(
+            page.locator("#pane-journal").get_by_text(summary, exact=False)
+        ).to_be_visible()
         expect(page.get_by_text("末班列车已完成接车。").first).to_be_visible()
         expect(page.locator("form.game-action")).to_have_count(0)
         page.reload()
         expect(page.get_by_text("已完成，共同结局已确认")).to_be_visible()
-        expect(page.get_by_text(summary, exact=False).first).to_be_visible()
+        expect(
+            page.locator("#pane-journal").get_by_text(summary, exact=False)
+        ).to_be_visible()
     expect(train.get_by_text("站台检修记录")).to_have_count(0)
     expect(station.get_by_text("列车功率板")).to_have_count(0)
 

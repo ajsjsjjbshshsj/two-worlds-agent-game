@@ -12,6 +12,9 @@ import { animatePerformance } from '../../services/performance-animation'
 import LighthouseScene from './LighthouseScene.vue'
 import StarlineScene from './StarlineScene.vue'
 import { deviceLabel } from './device-labels'
+import { choiceLabel, fieldLabel } from './game-labels'
+import { roleName, sceneLabel } from './story-labels'
+const demo = import.meta.env.VITE_DEMO_MODE === 'true'
 const props = defineProps<{ snapshot: GameSnapshot; sessionGeneration?: number }>(),
   emit = defineEmits<{ focusDevice: [id: string]; sessionExpired: [generation: number] }>()
 const svg = ref<SVGSVGElement | null>(null)
@@ -138,9 +141,11 @@ const visual = computed(() =>
   <section
     class="scene-world"
     :class="[snapshot.script_id, snapshot.role, snapshot.scene_id]"
-    :aria-label="`角色 ${snapshot.role.toUpperCase()} · ${snapshot.scene_id}`"
+    :aria-label="`${roleName(snapshot.script_id, snapshot.role)} · ${sceneLabel(snapshot.script_id, snapshot.scene_id)}`"
   >
-    <p class="scene-caption">原创 SVG/CSS 原型 · 非正式美术 · {{ snapshot.scene_id }}</p>
+    <p v-if="demo" class="scene-caption">
+      原创 SVG/CSS 原型 · 非正式美术 · {{ sceneLabel(snapshot.script_id, snapshot.scene_id) }}
+    </p>
     <div class="scene-stage" :data-stage="`${snapshot.script_id}-${snapshot.scene_id}`">
       <img
         v-for="image in images.filter((i) => i.layer === null)"
@@ -154,7 +159,9 @@ const visual = computed(() =>
         ref="svg"
         viewBox="0 0 800 430"
         role="img"
-        :aria-label="`${snapshot.script_id} ${snapshot.role} ${snapshot.scene_id} 原型场景`"
+        :aria-label="
+          sceneLabel(snapshot.script_id, snapshot.scene_id) + (demo ? '原型场景' : '场景画面')
+        "
       >
         <rect class="prototype-sky" width="800" height="430" fill="#102b46" />
         <circle
@@ -217,7 +224,7 @@ const visual = computed(() =>
       >
         {{ deviceLabel(String(id))
         }}<span v-for="(value, key) in fields" :key="key"
-          >{{ key }}：{{ typeof value === 'boolean' ? (value ? '开启' : '关闭') : value }}</span
+          >{{ fieldLabel(key) }}：{{ choiceLabel(key, value) }}</span
         >
       </button>
     </div>
@@ -244,7 +251,7 @@ const visual = computed(() =>
     </p>
     <p class="help">画面仅使用服务端确认的本人设备及授权视觉反馈；未知状态不推测。</p>
     <p v-if="failed" class="notice" role="status">
-      图片暂不可用，仍可使用原型设备、观察文字与行动操作。
+      图片暂不可用，仍可使用设备、观察文字与行动操作。
     </p>
   </section>
 </template>

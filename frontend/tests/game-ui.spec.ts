@@ -51,7 +51,9 @@ it('unmount with an active object URL revokes it', async () => {
 it('uses visible devices only and changes confirmed beam angle with snapshot', async () => {
   const a = parseGame(game())
   const w = mount(SceneRenderer, { props: { snapshot: a } })
-  expect(w.text()).toContain('emitter')
+  expect(w.text()).toContain('发射器')
+  expect(w.text()).toContain('光型：稳定')
+  expect(w.text()).not.toContain('emitter')
   expect(w.text()).not.toContain('power_panel')
   await w.setProps({
     snapshot: parseGame({
@@ -63,9 +65,10 @@ it('uses visible devices only and changes confirmed beam angle with snapshot', a
       },
     }),
   })
-  expect(w.text()).not.toContain('emitter')
-  expect(w.text()).toContain('power_panel')
-  expect(w.find('svg').attributes('aria-label')).toContain('原型')
+  expect(w.text()).not.toContain('发射器')
+  expect(w.text()).not.toContain('power_panel')
+  expect(w.text()).toContain('能源面板')
+  expect(w.find('svg').attributes('aria-label')).toContain('场景画面')
   w.unmount()
 })
 it('dynamic typed actions submit only user parameters and keyboard-native controls', async () => {

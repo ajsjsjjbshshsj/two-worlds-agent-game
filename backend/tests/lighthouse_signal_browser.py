@@ -7,7 +7,6 @@ Set CHROMIUM_PATH to use a system Chromium instead of Playwright's installation.
 from contextlib import contextmanager
 import json
 import os
-import re
 from pathlib import Path
 import socket
 import subprocess
@@ -199,9 +198,17 @@ def disconnect(page, websocket):
 
 def both_see(pages, version):
     for page in pages:
-        expect(page.locator('[data-test="save-entry"]')).to_contain_text(
-            re.compile(rf"进度\s+{version}\b"), timeout=10_000
+        expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+            "data-version", str(version), timeout=10_000
         )
+
+
+def show_game_section(page, label):
+    tabs = page.get_by_role("navigation", name="手机游戏分区")
+    if tabs.is_visible():
+        button = tabs.get_by_role("button", name=label, exact=True)
+        button.click()
+        expect(button).to_have_attribute("aria-pressed", "true")
 
 
 def complete_signal(pages, both_see, *, rejected=None):
@@ -210,20 +217,22 @@ def complete_signal(pages, both_see, *, rejected=None):
         page.locator('form[data-kind="inspect"] button').click()
         both_see(version)
     filter_action = observer.locator('form[data-kind="set_filter"]')
-    filter_action.locator('select[name="filter"]').select_option(label="amber")
+    filter_action.locator('select[name="filter"]').select_option(label="琥珀色")
     filter_action.locator("button").click()
     both_see(3)
     expect(observer.get_by_text("当前滤镜amber", exact=False)).to_be_visible()
 
     emitter = keeper.locator('form[data-kind="set_emitter"]')
-    emitter.locator('select[name="angle"]').select_option(label="90")
+    emitter.locator('select[name="angle"]').select_option(label="90°")
     emitter.locator("button").click()
     both_see(4)
+    show_game_section(keeper, "设备")
     expect(
         keeper.get_by_text("发射器当前角度90°，光型steady。", exact=False)
     ).to_be_visible()
-    emitter.locator('select[name="angle"]').select_option(label="90")
-    emitter.locator('select[name="pattern"]').select_option(label="pulse")
+    show_game_section(keeper, "行动")
+    emitter.locator('select[name="angle"]').select_option(label="90°")
+    emitter.locator('select[name="pattern"]').select_option(label="脉冲")
     emitter.locator("button").click()
     both_see(5)
     keeper.get_by_role("button", name="标记光型变化").click()
@@ -259,7 +268,9 @@ def play(root, api, ui):
         complete_signal(pages, both_see)
         for page in pages:
             expect(page.get_by_text("信号已锁定", exact=True)).to_be_visible()
-            expect(page.locator('[data-test="save-entry"]')).to_contain_text("repair")
+            expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+                "data-scene", "repair"
+            )
             page.reload()
             expect(page.get_by_text("信号已锁定", exact=True)).to_be_visible()
             expect(page.get_by_role("button", name="锁定信号")).to_have_count(0)

@@ -36,6 +36,17 @@ TwoWorlds 是面向异地情侣、也允许双人朋友使用的 AI 互动剧本
 
 已开始代码学习时，可从[后端README](backend/README.md)和[T00.2.2工程报告](docs/reports/backend-layout.md)进入，先理解包布局与开发环境，再进入后续行为测试。
 
+### 安装本地浏览器测试依赖
+
+从 `backend` 目录执行以下命令。CI 使用同一把 `uv.lock` 和同一 Python 模块安装 Chromium；Linux CI 额外安装系统依赖。
+
+```powershell
+uv sync --locked --group dev
+uv run --locked python -m playwright install chromium
+```
+
+使用已激活的项目虚拟环境时，也可直接运行 `python -m playwright install chromium`。Playwright 1.62.0 需要 Chromium 修订版 1234，旧版浏览器缓存不能替代当前依赖。依赖升级后重新运行安装命令。
+
 T00.3的[测试阅读入口](backend/tests/README.md)解释新请求、回执、身份和两剧本轨迹；[基线修订报告](docs/reports/baseline-changes.md)记录旧稿迁移关系与尚未实现范围。
 
 T01.1从[测试专用JSON](backend/tests/content/fixtures/minimal.json)和[Schema模型](backend/src/twoworlds/content/schema.py)开始，理解程序如何拒绝坏内容；阅读/运行步骤见[本轮报告](docs/reports/content-schema.md)。该小样不是正式剧本，也不提供实际图片/音频。

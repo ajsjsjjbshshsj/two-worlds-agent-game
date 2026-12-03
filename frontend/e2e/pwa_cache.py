@@ -294,7 +294,6 @@ def run():
         page = context.new_page()
         page.set_default_timeout(10000)
         page.goto(base)
-        page.evaluate("async()=>{await navigator.serviceWorker.ready}")
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         manifest = context.request.get(base + "/manifest.webmanifest").json()
         assert (

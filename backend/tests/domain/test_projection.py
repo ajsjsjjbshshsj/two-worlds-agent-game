@@ -142,7 +142,20 @@ def test_initial_snapshot_is_a_separate_explicit_contract():
             "events": [],
             "recap": {"milestones": [], "ending_id": None, "summary": None},
         }
-        assert set(view["personal"]) == {"clues", "dialogue", "devices", "observations"}
+        assert set(view["personal"]) == {
+            "clues",
+            "dialogue",
+            "devices",
+            "observations",
+            "npc_view",
+        }
+        assert view["personal"]["npc_view"]["name"] == "潮汐记录员"
+        assert view["personal"]["npc_view"]["can_talk"] is True
+        assert view["personal"]["npc_view"]["hints"] == [
+            {"level": hint.level, "text": hint.text}
+            for hint in script().npc.hints
+            if hint.scene_id == "calibration"
+        ]
         assert view["personal"]["dialogue"] == view["personal"]["clues"] == []
     assert a["personal"]["devices"] == {"emitter": {"angle": 0, "pattern": "steady"}}
     assert b["personal"]["devices"] == {

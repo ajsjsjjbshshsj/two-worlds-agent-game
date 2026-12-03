@@ -52,6 +52,7 @@ from .recap import (
     PublicEvent,
     PublicHistory,
     PublicRecap,
+    public_display_events,
     read_public_history,
 )
 
@@ -130,6 +131,17 @@ class DialogueView(ContentModel):
     answer: Text
     mode: Literal["demo", "provider", "fallback"]
     created_at: UTCDateTime
+
+
+class NpcHintView(ContentModel):
+    level: int
+    text: Text
+
+
+class NpcView(ContentModel):
+    name: Text
+    can_talk: bool
+    hints: tuple[NpcHintView, ...]
 
 
 class LighthouseSignalView(ContentModel):
@@ -240,6 +252,9 @@ class TrainSurveyView(SurveyProgressView):
 class PersonalView(ContentModel):
     clues: tuple[ClueView, ...]
     dialogue: tuple[DialogueView, ...] = ()
+    npc_view: NpcView | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     devices: tuple[DeviceView, ...]
     observations: tuple[ObservationView, ...]
     puzzle_evidence: tuple[PuzzleEvidenceView, ...] | None = Field(
@@ -750,7 +765,7 @@ def project_save(
             or facts != expected_facts
         ):
             raise DomainError("INVALID_PUBLIC_HISTORY")
-        events = history.events
+        events = public_display_events(recap)
     scene = next(item for item in script.scenes if item.id == state.scene_id)
     clues = sorted(script.clues, key=lambda item: item.id)
     devices = {item.id: item for item in state.devices}
@@ -773,6 +788,15 @@ def project_save(
             puzzle_milestones=_puzzle_milestones(state),
         ),
         personal=PersonalView(
+            npc_view=NpcView(
+                name=script.npc.name,
+                can_talk=not state.completed,
+                hints=tuple(
+                    NpcHintView(level=hint.level, text=hint.text)
+                    for hint in sorted(script.npc.hints, key=lambda item: item.level)
+                    if hint.scene_id == state.scene_id
+                ),
+            ),
             lighthouse_signal=_lighthouse_signal(state, script, role),
             lighthouse_tide=_lighthouse_tide(state, script, role),
             starline_echo=_starline_echo(state, script, role),

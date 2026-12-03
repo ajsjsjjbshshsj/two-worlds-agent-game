@@ -56,6 +56,11 @@ from twoworlds.ports.repository import (
     RepositoryError,
 )
 
+# These sealed preview versions remain addressable by existing pinned saves.
+_UNRELEASED_CATALOG_VERSIONS = {("starline", "1.1.0"), ("starline", "1.2.0")}
+# Public run-time estimates are editorial metadata. Do not rewrite sealed versions.
+_CATALOG_ESTIMATES = {("lighthouse", "1.0.0"): 10, ("starline", "1.0.0"): 10}
+
 
 class SaveError(RuntimeError):
     def __init__(self, code: str):
@@ -63,6 +68,7 @@ class SaveError(RuntimeError):
         super().__init__(
             {
                 "SAVE_NOT_FOUND": "存档不存在或无法访问。",
+                "SAVE_NOT_COMPLETED": "通关后才可以重新开始。",
                 "MEDIA_NOT_FOUND": "媒体不存在或当前无法访问。",
                 "SCRIPT_NOT_FOUND": "指定的已发布剧本版本不存在。",
                 "SCRIPT_VERSION_CONFLICT": "已有存档绑定另一内容版本。",
@@ -149,9 +155,11 @@ class SaveService:
         narrative_provider: NarrativeProvider | None = None,
         narrative_limits: NarrativeLimits = NarrativeLimits(),
         narrative_gateway: NarrativeGateway | None = None,
+        show_unreleased: bool = False,
     ):
         self._repository = repository
         self._publications = publication_store
+        self._show_unreleased = show_unreleased
         self._clock = clock
         provider = (
             narrative_provider
@@ -179,11 +187,39 @@ class SaveService:
 
     @_fail_safely
     def catalog(self) -> tuple[ScriptMetadata, ...]:
-        return self._publications.catalog()
+        versions = tuple(
+            item.model_copy(update={"estimated_minutes": estimate})
+            if (estimate := _CATALOG_ESTIMATES.get((item.id, item.content_version)))
+            is not None
+            else item
+            for item in self._publications.catalog()
+        )
+        if self._show_unreleased:
+            return versions
+        current = {
+            item.id: item
+            for item in versions
+            if (item.id, item.content_version) not in _UNRELEASED_CATALOG_VERSIONS
+        }
+        return tuple(current.values())
 
     @_fail_safely
     def create_save(self, actor_id, pair_id, script_id, script_version) -> SaveSnapshot:
         pair, role = self._role(actor_id, pair_id)
+        return self._create_save(pair, role, script_id, script_version)
+
+    @_fail_safely
+    def replay(self, actor_id, save_id, script_version) -> SaveSnapshot:
+        original, pair, role = self._authorized_save(actor_id, save_id)
+        if not original.state.completed:
+            raise SaveError("SAVE_NOT_COMPLETED")
+        return self._create_save(
+            pair, role, original.script_id, script_version, replay_of=original.id
+        )
+
+    def _create_save(
+        self, pair, role, script_id, script_version, *, replay_of=None
+    ) -> SaveSnapshot:
         script = self._publications.load(script_id, script_version)
         state = create_initial_state(script)
         try:
@@ -194,8 +230,8 @@ class SaveService:
             raise SaveError("CLOCK_ERROR")
         for _ in range(8):
             candidate = SaveRecord(
-                id="save_" + secrets.token_hex(16),
-                pair_id=pair_id,
+                id=("replay_" if replay_of else "save_") + secrets.token_hex(16),
+                pair_id=pair.id,
                 script_id=script_id,
                 script_version=script_version,
                 version=0,
@@ -206,6 +242,7 @@ class SaveService:
                 ),
                 created_at=now,
                 updated_at=now,
+                replay_of=replay_of,
             )
             try:
                 # The repository, not a check-then-insert in this service, decides

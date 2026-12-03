@@ -386,7 +386,9 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
         expect(panel.get_by_text("导轨已安装，回声闸已锁定。")).to_be_visible()
         page.reload()
         expect(panel.get_by_text("导轨已安装，回声闸已锁定。")).to_be_visible()
-        expect(page.locator('[data-test="save-entry"]')).to_contain_text("boarding")
+        expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+            "data-scene", "boarding"
+        )
         expect(page.locator('form[data-kind="dispatch_train"]')).to_have_count(0)
     if live:
         phase("installed")

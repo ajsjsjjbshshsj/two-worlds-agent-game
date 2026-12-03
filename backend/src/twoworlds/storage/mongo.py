@@ -465,14 +465,33 @@ class MongoRepository:
             save = _candidate(save, SaveRecord)
             if self.get_pair(save.pair_id) is None:
                 raise MissingRecord("Parent pair is missing")
-            current = self.get_save_for_pair_script(save.pair_id, save.script_id)
+            if save.replay_of is not None:
+                parent = self.get_save(save.replay_of)
+                if (
+                    not parent
+                    or not parent.state.completed
+                    or (parent.pair_id, parent.script_id)
+                    != (save.pair_id, save.script_id)
+                ):
+                    raise InvalidRepositoryTransition(
+                        "Replay needs a completed save of the same pair and story"
+                    )
+                collection = "replays"
+                query = {
+                    "replay_of": save.replay_of,
+                    "script_version": save.script_version,
+                }
+            else:
+                collection = "saves"
+                query = {"pair_id": save.pair_id, "script_id": save.script_id}
+            current = self._read(collection, query, SaveRecord)
             if current is not None:
                 return current
             try:
-                self._database.saves.insert_one(_document(save))
+                self._database[collection].insert_one(_document(save))
             except DuplicateKeyError:
                 # Another client may have won the unique pair/story insert.
-                current = self.get_save_for_pair_script(save.pair_id, save.script_id)
+                current = self._read(collection, query, SaveRecord)
                 if current is not None:
                     return current
                 raise
@@ -480,16 +499,23 @@ class MongoRepository:
 
     def get_save(self, save_id: str) -> SaveRecord | None:
         with self._operation():
-            return self._read("saves", {"_id": _key(save_id)}, SaveRecord)
+            identifier = _key(save_id)
+            return self._read(
+                "replays" if identifier.startswith("replay_") else "saves",
+                {"_id": identifier},
+                SaveRecord,
+            )
 
     def list_saves_for_pair(self, pair_id: str) -> tuple[SaveRecord, ...]:
         with self._operation():
-            return tuple(
+            records = (
                 _decode(document, SaveRecord)
-                for document in self._database.saves.find(
+                for collection in ("saves", "replays")
+                for document in self._database[collection].find(
                     {"pair_id": _key(pair_id)}
-                ).sort("_id", 1)
+                )
             )
+            return tuple(sorted(records, key=lambda record: record.id))
 
     def get_save_for_pair_script(
         self, pair_id: str, script_id: str
@@ -531,7 +557,14 @@ class MongoRepository:
             _transition(
                 current,
                 candidate,
-                ("id", "pair_id", "script_id", "script_version", "created_at"),
+                (
+                    "id",
+                    "pair_id",
+                    "script_id",
+                    "script_version",
+                    "created_at",
+                    "replay_of",
+                ),
             )
             if (
                 len(candidate.receipts) != len(current.receipts) + 1
@@ -541,7 +574,12 @@ class MongoRepository:
                 raise InvalidRepositoryTransition(
                     "Candidate must preserve receipts and append exactly one"
                 )
-            return self._replace("saves", save_id, expected_version, candidate)
+            return self._replace(
+                "replays" if current.replay_of else "saves",
+                save_id,
+                expected_version,
+                candidate,
+            )
 
     def check_health(self) -> None:
         with self._operation(), timeout(1):

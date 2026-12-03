@@ -31,4 +31,13 @@ export const libraryApi = {
       await http.request(`/api/saves/${identifier(id)}`, { privateSession: true }),
     )
   },
+  async replay(id: string, script_version: string) {
+    return parseSnapshotEntry(
+      await http.request(`/api/saves/${identifier(id)}/replay`, {
+        method: 'POST',
+        privateSession: true,
+        body: { script_version },
+      }),
+    )
+  },
 }

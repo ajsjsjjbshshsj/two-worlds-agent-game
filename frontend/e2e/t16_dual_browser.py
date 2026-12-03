@@ -434,13 +434,15 @@ def enter_script(page, base, pair_id, script):
         '[data-test="script-card"]', has_text=SCRIPTS[script]["metadata"]["title"]
     )
     card.locator('[data-test="start-save"], [data-test="continue-save"]').click()
-    expect(page.locator('[data-test="save-entry"]')).to_contain_text(script)
+    expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+        "data-script", script
+    )
     return urlsplit(page.url).path.rsplit("/", 1)[-1]
 
 
 def expect_version(page, version):
-    expect(page.locator('[data-test="save-entry"]')).to_contain_text(
-        re.compile(rf"进度\s+{version}(?!\d)")
+    expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+        "data-version", str(version)
     )
 
 

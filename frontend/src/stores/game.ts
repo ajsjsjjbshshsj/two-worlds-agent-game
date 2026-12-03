@@ -468,10 +468,15 @@ export const useGameStore = defineStore('game', () => {
   function submit(actionId: string, args: Record<string, unknown>) {
     return submitAction(actionId, args)
   }
+  function submitTalk(question: string) {
+    const trimmed = question.trim()
+    if (snapshot.value?.personal.npc?.can_talk && trimmed && trimmed.length <= 1000)
+      return submitAction('talk', { question: trimmed }, 'talk')
+  }
   async function submitAction(
     actionId: string,
     args: Record<string, unknown>,
-    puzzleKind?: SignalCommand | TideCommand | EchoCommand | SurveyCommand,
+    puzzleKind?: SignalCommand | TideCommand | EchoCommand | SurveyCommand | 'talk',
   ) {
     const s = snapshot.value,
       account = identity.account
@@ -655,6 +660,7 @@ export const useGameStore = defineStore('game', () => {
     open,
     load,
     submit,
+    submitTalk,
     submitSignal,
     submitTide,
     submitEcho,
