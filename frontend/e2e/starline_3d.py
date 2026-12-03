@@ -1,6 +1,7 @@
 """Exercise the real game route and WebGL using explicit HTTP/WS snapshot fixtures."""
 
 import json
+from itertools import product
 import os
 from pathlib import Path
 
@@ -42,6 +43,27 @@ def run():
                 let simulated = performance.now();
                 window.requestAnimationFrame = callback => raf.call(window, () => callback(simulated += 250));
               }
+              // Time the browser callback only when it submits an actual scene draw.
+              // This includes JavaScript and synchronous driver submission, not GPU execution.
+              let sceneDraws = 0;
+              for (const name of ['drawElements', 'drawArrays']) {
+                const draw = WebGL2RenderingContext.prototype[name];
+                WebGL2RenderingContext.prototype[name] = function(...args) {
+                  if (this.canvas.dataset?.quality) sceneDraws++;
+                  return draw.apply(this, args);
+                };
+              }
+              const measuredRaf = window.requestAnimationFrame;
+              window.requestAnimationFrame = callback => measuredRaf.call(window, time => {
+                const samples = window.starlineCpuSamples;
+                if (!samples) return callback(time);
+                const before = sceneDraws, start = performance.now();
+                try { callback(time); }
+                finally {
+                  if (sceneDraws > before) samples.push(performance.now() - start);
+                }
+              });
+              window.starlineDrawCount = () => sceneDraws;
               window.starlineInteractive = null;
               const observer = new MutationObserver(() => {
                 const button = document.querySelector('.stage button[data-device]');
@@ -114,8 +136,12 @@ def run():
             if full_matrix:
                 tiers = ("pc-high", "pc-standard", "mobile-standard", "mobile-low")
             cdp = page.context.new_cdp_session(page)
-            for quality in tiers:
-                mobile = quality.startswith("mobile")
+            cases = (
+                product(tiers, (False, True))
+                if os.environ.get("STARLINE_ALL_ORIENTATIONS") == "1"
+                else ((quality, quality.startswith("mobile")) for quality in tiers)
+            )
+            for quality, mobile in cases:
                 label, width, height = (
                     ("portrait", 390, 844) if mobile else ("desktop", 1280, 800)
                 )
@@ -178,6 +204,8 @@ def run():
                 metrics = canvas.evaluate(
                     """(canvas, seconds) => new Promise(resolve => {
                   const gl=canvas.getContext('webgl2'), times=[], calls=[], refresh=[];
+                  const cpu=[];
+                  window.starlineCpuSamples=cpu;
                   const tiers={};
                   let count=0, peakTriangles=0, peakCalls=0, lastDraw, lastRefresh, losses=0;
                   const loss=()=>losses++;
@@ -187,6 +215,8 @@ def run():
                     count++;
                     return draw.apply(this,args)
                   };
+                  let previousTier=canvas.dataset.quality, downgrades=0, upgrades=0;
+                  const order=['static','mobile-low','mobile-standard','pc-standard','pc-high'];
                   const start=performance.now();
                   function sample(t){
                     if (lastRefresh!==undefined) refresh.push(t-lastRefresh);
@@ -199,15 +229,27 @@ def run():
                     peakCalls=Math.max(peakCalls,Number(canvas.dataset.drawCalls));
                     count=0;
                     tiers[canvas.dataset.quality] = (tiers[canvas.dataset.quality] ?? 0) + 1;
+                    if (canvas.dataset.quality !== previousTier) {
+                      if (order.indexOf(canvas.dataset.quality) < order.indexOf(previousTier))
+                        downgrades++;
+                      else upgrades++;
+                      previousTier=canvas.dataset.quality;
+                    }
                     if(t-start<seconds*1000) return requestAnimationFrame(sample);
                     gl.drawElements=draw;canvas.removeEventListener('webglcontextlost',loss);
+                    delete window.starlineCpuSamples;
                     times.sort((a,b)=>a-b);
                     refresh.sort((a,b)=>a-b);
+                    cpu.sort((a,b)=>a-b);
+                    const percentile=(values, p)=>values[Math.ceil(values.length*p)-1] ?? null;
                     const elapsed=t-start;
                     resolve({frames:calls.length,elapsed_ms:elapsed,mean_fps:calls.length*1000/elapsed,
                         effective_dpr:canvas.width/canvas.clientWidth,
-                        p95_ms:times[Math.ceil(times.length*.95)-1] ?? null,
-                        raf_p95_ms:refresh[Math.ceil(refresh.length*.95)-1] ?? null,
+                        p50_ms:percentile(times,.5),p95_ms:percentile(times,.95),p99_ms:percentile(times,.99),
+                        raf_p95_ms:percentile(refresh,.95),
+                        cpu_samples:cpu.length,cpu_p50_ms:percentile(cpu,.5),
+                        cpu_p95_ms:percentile(cpu,.95),cpu_p99_ms:percentile(cpu,.99),
+                        gpu_ms:null,downgrades,upgrades,
                         peak_draw_calls:peakCalls,peak_triangles:peakTriangles,
                         losses,tiers,final_quality:canvas.dataset.quality});
                   }
@@ -216,6 +258,7 @@ def run():
                     int(os.environ.get("SAMPLE_SECONDS", "3")),
                 )
                 assert metrics["peak_draw_calls"] > 0 and metrics["losses"] == 0
+                assert metrics["frames"] > 0 and metrics["cpu_samples"] > 0, metrics
                 assert metrics["peak_draw_calls"] <= 30, metrics
                 assert 0 < metrics["peak_triangles"] <= 30_000, metrics
                 results.append(
@@ -228,7 +271,6 @@ def run():
                         interactive_ms=interactive,
                         js_heap_delta_bytes=cdp.send("Runtime.getHeapUsage")["usedSize"]
                         - heap_before,
-                        downgrades=len(metrics["tiers"]) - 1,
                         **metrics,
                     )
                 )
@@ -301,12 +343,61 @@ def run():
             page.unroute(f"**/survey_{role}.glb")
             page.get_by_role("button", name="重试三维画面").click()
             expect(hotspot).to_be_visible()
+            canvas.evaluate("""c => {
+              window.starlinePreviousContext = c.getContext('webgl2');
+              Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+              document.dispatchEvent(new Event('visibilitychange'));
+              window.starlineHiddenDraws = window.starlineDrawCount();
+            }""")
+            page.emulate_media(reduced_motion="no-preference")
+            assert page.evaluate("""async () => {
+              for (let i=0; i<8; i++) await new Promise(requestAnimationFrame);
+              return window.starlineDrawCount() === window.starlineHiddenDraws;
+            }""")
+            canvas.evaluate("""c => {
+              delete document.hidden;
+              document.dispatchEvent(new Event('visibilitychange'));
+              if (window.starlinePreviousContext !== c.getContext('webgl2'))
+                throw new Error('Context replaced on visibility change');
+              delete window.starlinePreviousContext;
+            }""")
+            page.wait_for_function(
+                "window.starlineDrawCount() > window.starlineHiddenDraws"
+            )
+            page.emulate_media(reduced_motion="reduce")
+            previous = canvas.element_handle()
+            assert previous
+            previous.evaluate(
+                "c => { window.starlineOldContext = c.getContext('webgl2') }"
+            )
+            other = {**save, "id": "save_other", "version": 12}
+            page.route(
+                "**/api/saves/save_other", lambda route: route.fulfill(json=other)
+            )
+            page.route_web_socket(
+                "**/api/ws/saves/save_other",
+                lambda ws: ws.send(json.dumps({"type": "snapshot", "save": other})),
+            )
+            page.locator("#app").evaluate(
+                "(el) => el.__vue_app__.config.globalProperties.$router.push('/saves/save_other?preview=3d')"
+            )
+            expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
+                "data-version", "12"
+            )
+            expect(hotspot).to_be_visible()
+            page.wait_for_function(
+                "c => !c.isConnected && window.starlineOldContext.isContextLost()",
+                arg=previous,
+                polling=100,
+            )
+            page.evaluate("delete window.starlineOldContext")
+            previous.dispose()
             previous = canvas.element_handle()
             assert previous
             page.locator('[data-test="save-entry"] a').click()
             expect(canvas).to_have_count(0)
             page.wait_for_function(
-                "c => c.getContext('webgl2').isContextLost()", arg=previous
+                "c => c.getContext('webgl2').isContextLost()", arg=previous, polling=100
             )
             previous.dispose()
             page.close()

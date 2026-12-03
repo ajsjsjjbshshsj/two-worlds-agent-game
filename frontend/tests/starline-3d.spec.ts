@@ -27,6 +27,7 @@ it.each([60, 75, 90, 120, 144])('keeps 60/30 FPS without downgrading on a %i Hz 
     const duration = 120
     for (let i = 0; i < hz * duration; i++) {
       const time = Math.round((374.2 + (i * 1000) / hz) * 10) / 10
+      budget.observeRefresh(time)
       if (schedule.due(time, frameMs)) {
         draws++
         budget.sample(time)
@@ -132,6 +133,72 @@ it('uses two slow windows per downgrade, resets on suspension and then holds sta
   expect(budget.tier).toBe('static')
   budget.reset()
   expect(budget.sample(50000)).toBe('static')
+})
+
+it('downgrades sustained p95 misses that fit the average budget, with two-window hysteresis', () => {
+  const budget = watchFrameBudget('pc-high')
+  const draw = (time: number) => {
+    // At 120 Hz these are missed draw deadlines, not regular 75 Hz quantization.
+    budget.observeRefresh(time - 1000 / 120)
+    budget.observeRefresh(time)
+    return budget.sample(time)
+  }
+  let refreshes = 0
+  for (let frame = 1; frame <= 420; frame++) {
+    refreshes += frame % 10 === 0 ? 4 : 2
+    draw((refreshes * 1000) / 120)
+    if (frame === 280) expect(budget.tier).toBe('pc-high')
+  }
+  expect(budget.tier).toBe('pc-high')
+  for (let frame = 421; frame <= 620; frame++) {
+    refreshes += frame % 10 === 0 ? 4 : 2
+    draw((refreshes * 1000) / 120)
+  }
+  expect(budget.tier).toBe('pc-standard')
+})
+
+it('probes the previous tier once after four healthy windows and stops repeating a failed promotion', () => {
+  const budget = watchFrameBudget('pc-high')
+  let time = 0
+  const drive = (elapsed: number, frameMs: number, cpu: number) => {
+    const end = time + elapsed
+    while (time < end) {
+      time += frameMs
+      budget.observeRefresh(time)
+      budget.sample(time, cpu)
+    }
+  }
+  drive(10_100, 30, 19)
+  expect(budget.tier).toBe('pc-standard')
+  drive(15_100, 1000 / 60, 3)
+  expect(budget.tier).toBe('pc-standard')
+  drive(5_050, 1000 / 60, 3)
+  expect(budget.tier).toBe('pc-high')
+  drive(10_100, 30, 19)
+  expect(budget.tier).toBe('pc-standard')
+  drive(60_000, 1000 / 60, 3)
+  expect(budget.tier).toBe('pc-standard')
+})
+
+it('ignores an isolated long frame and keeps the initial tier as the recovery ceiling', () => {
+  const budget = watchFrameBudget('mobile-standard')
+  let time = 0
+  for (let frame = 0; frame < 1200; frame++) {
+    time += frame === 200 ? 400 : 1000 / 30
+    budget.observeRefresh(time)
+    budget.sample(time, 3)
+  }
+  expect(budget.tier).toBe('mobile-standard')
+})
+
+it('does not probe a 60 FPS tier while RAF stays limited to 30 Hz', () => {
+  const budget = watchFrameBudget('pc-standard')
+  for (let frame = 0; frame < 2400; frame++) {
+    const time = (frame * 1000) / 30
+    budget.observeRefresh(time)
+    budget.sample(time, 1)
+  }
+  expect(budget.tier).toBe('mobile-low')
 })
 
 it('maps only the confirmed effects visible from each station', () => {

@@ -84,37 +84,89 @@ export function frameScheduler() {
 }
 
 export function watchFrameBudget(initial: Quality) {
+  const previousTier = new Map<Quality, Quality>()
+  for (let tier = initial; nextTier[tier] !== 'static'; ) {
+    const lower = nextTier[tier] as Quality
+    previousTier.set(lower, tier)
+    tier = lower
+  }
+  // Retry each higher tier once per mount. A failed probe cannot loop indefinitely.
+  const probed = new Set<Quality>()
   let tier: RenderTier = initial
   let slowWindows = 0
-  let start: number | undefined
-  let last: number | undefined
-  let intervals = 0
+  let healthyWindows = 0
+  let start: number | undefined, last: number | undefined, lastRefresh: number | undefined
+  let drawIntervals: number[] = []
+  let refreshIntervals: number[] = []
+  let cpuTimes: number[] = []
+  function percentile(samples: number[], fraction: number) {
+    samples.sort((a, b) => a - b)
+    return samples[Math.ceil(samples.length * fraction) - 1]
+  }
+  function clearWindow() {
+    drawIntervals = []
+    refreshIntervals = []
+    cpuTimes = []
+  }
   function reset() {
-    start = last = undefined
-    intervals = 0
-    slowWindows = 0
+    start = last = lastRefresh = undefined
+    slowWindows = healthyWindows = 0
+    clearWindow()
   }
   return {
     reset,
     get tier() {
       return tier
     },
-    sample(time: number): RenderTier {
+    observeRefresh(time: number) {
+      if (lastRefresh !== undefined) {
+        const gap = time - lastRefresh
+        if (gap > 0 && gap < 1000) refreshIntervals.push(gap)
+      }
+      lastRefresh = time
+    },
+    sample(time: number, cpuMs?: number): RenderTier {
       if (tier === 'static') return tier
       // Suspended RAF streams can jump even without a visibility event.
       if (last !== undefined && (time < last || time - last >= 1000)) reset()
       if (start === undefined) start = time
-      else intervals++
+      if (last !== undefined && time > last) drawIntervals.push(time - last)
+      if (cpuMs !== undefined) cpuTimes.push(cpuMs)
       last = time
       const elapsed = time - start
       if (elapsed < 5000) return tier
-      // Present intervals naturally alternate between adjacent refresh multiples
-      // at rates such as 75 Hz. Measure sustained throughput, not their p95.
-      slowWindows = elapsed / intervals > qualityProfiles[tier].frameMs * 1.35 ? slowWindows + 1 : 0
-      intervals = 0
+      const { frameMs } = qualityProfiles[tier]
+      const mean = elapsed / drawIntervals.length
+      const refresh = percentile(refreshIntervals, 0.5)
+      const p95 = percentile(drawIntervals, 0.95)
+      // Normal draws can span adjacent multiples of the display cadence at 75/90/144 Hz.
+      const expectedWorst = refresh && Math.ceil((frameMs - 0.5) / refresh) * refresh + 1
+      const slow =
+        mean > frameMs * 1.35 ||
+        (expectedWorst !== undefined &&
+          p95 !== undefined &&
+          p95 > Math.max(frameMs * 1.35, expectedWorst))
+      const higher = previousTier.get(tier)
+      const cpuP95 = percentile(cpuTimes, 0.95)
+      const healthy =
+        !slow &&
+        higher !== undefined &&
+        !probed.has(higher) &&
+        mean <= frameMs * 1.03 &&
+        refresh !== undefined &&
+        refresh <= qualityProfiles[higher].frameMs * 1.1 &&
+        cpuP95 !== undefined &&
+        cpuP95 < qualityProfiles[higher].frameMs * 0.6
+      slowWindows = slow ? slowWindows + 1 : 0
+      healthyWindows = healthy ? healthyWindows + 1 : 0
       start = time
+      clearWindow()
       if (slowWindows === 2) {
         tier = nextTier[tier]
+        reset()
+      } else if (higher !== undefined && healthyWindows === 4) {
+        tier = higher
+        probed.add(higher)
         reset()
       }
       return tier
