@@ -61,6 +61,7 @@ export function createStarlineEffects(
 
   let previous: StarlineLiveView | null = null
   let cue: { id: StarlineCue; at: number } | undefined
+  let scaled = false
   function cancel() {
     cue = undefined
   }
@@ -116,6 +117,8 @@ export function createStarlineEffects(
 
   function frame(now: number, animate: boolean) {
     if (!animate || (cue && now - cue.at >= duration)) cancel()
+    if (!cue && !scaled) return
+    scaled = cue !== undefined
     const pulse = cue ? 1 + 0.44 * Math.sin((Math.PI * Math.max(0, now - cue.at)) / duration) : 1
     relay.scale.setScalar(pulse)
     baffle?.scale.setScalar(cue?.id === 'baffle' ? pulse : 1)
