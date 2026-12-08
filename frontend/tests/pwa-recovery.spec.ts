@@ -72,3 +72,49 @@ it('actual offline/online cycle verifies the account before reading or connectin
   expect(read).toHaveBeenCalledOnce()
   recovery.stop()
 })
+
+it('a visible document reconnects after pagehide when the browser skips pageshow', async () => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  const verify = vi.fn().mockResolvedValue(true)
+  const read = vi.fn().mockResolvedValue(true)
+  const recovery = createSaveRecovery('save_one', {
+    current: () => true,
+    hasSnapshot: () => true,
+    read,
+    verify,
+    status: vi.fn(),
+    accept: () => false,
+    denied: vi.fn(),
+  })
+  await recovery.open()
+  window.dispatchEvent(new Event('pagehide'))
+  verify.mockClear()
+  read.mockClear()
+  window.dispatchEvent(new Event('online'))
+  await flushPromises()
+  expect(verify).toHaveBeenCalledOnce()
+  expect(read).toHaveBeenCalledOnce()
+  recovery.stop()
+})
+
+it('a hidden document stays suspended when the network returns', async () => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+  const verify = vi.fn().mockResolvedValue(true)
+  const recovery = createSaveRecovery('save_one', {
+    current: () => true,
+    hasSnapshot: () => true,
+    read: vi.fn().mockResolvedValue(true),
+    verify,
+    status: vi.fn(),
+    accept: () => false,
+    denied: vi.fn(),
+  })
+  await recovery.open()
+  verify.mockClear()
+  window.dispatchEvent(new Event('online'))
+  await flushPromises()
+  expect(verify).not.toHaveBeenCalled()
+  recovery.stop()
+  Reflect.deleteProperty(document, 'hidden')
+})

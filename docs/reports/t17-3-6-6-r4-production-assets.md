@@ -148,4 +148,12 @@ GitHub CI 以本轮 PR 的 Checks 为准。这里不预先写成全部通过。
 
 PR #83 仍未合并。R3 联合验收继续阻塞。后续 Actions [48057923904](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48057923904) 的 15 项检查通过，其中包括候选页两个端口和星轨 3D。人工审查仍未完成。
 
+## 15. 与已合并的 R3 一起看断网恢复
+
+PR #83 已随 `32510b8` 进入 `codex/bootstrap`。文档里早先写的「PR #83 尚未合并」只代表当时，当前状态以交接文件顶部为准。
+
+Actions [48062273712](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48062273712) 的 SQLite 作业在断网恢复后等新的 WebSocket 进入 OPEN，30 秒超时。恢复器把 `pagehide` 记成页面已冻结，只有 `pageshow` 才会清掉。无头浏览器把页面放到后台时可能只发 `pagehide`，重新聚焦不再发 `pageshow`。于是页面已经可见，`online` 仍然认为自己被冻结，不会重连。
+
+可见文档现在会清掉这个过期标记。文档仍处于隐藏时，恢复继续暂停。测试仍要求真实应用拉起新的 OPEN 连接，并在超时前打印隐藏状态、在线状态和 socket readyState，不记录账号或线索。R3 报告里的 GPU timer、真机和 p95 差距保持原样。
+
 R4.2 需要：播放器实际接受的视频封装、四个代表镜头的分镜，以及不包含私人答案的字幕。若本机仍没有 Blender，v003 模型继续记为阻塞，不另造空 GLB。R4.4 应在 PR #83 合并后，再对没改坏的帧调度做性能回归。

@@ -176,6 +176,9 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
   }
 
   function resume() {
+    // A visible document is not frozen. Headless focus changes can emit
+    // pagehide without a later pageshow, which would otherwise block reconnect.
+    if (!document.hidden) pageHidden = false
     if (!available()) suspend()
     else if (paused && !stopped && options.current()) {
       paused = false

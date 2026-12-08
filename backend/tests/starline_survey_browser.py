@@ -323,12 +323,37 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
         station.bring_to_front()
         station.context.set_offline(False)
         station.wait_for_function("navigator.onLine === true", polling=100)
-        station.evaluate("window.dispatchEvent(new Event('online'))")
-        station.wait_for_function(
-            "(index) => window.starlineSockets.slice(index + 1).some(s => s.readyState === WebSocket.OPEN)",
-            arg=old_socket,
-            polling=100,
+        station.wait_for_function("document.visibilityState === 'visible'", polling=100)
+        station.evaluate(
+            """() => {
+            window.starlineRecovery = {
+                online: 0,
+                sockets: window.starlineSockets.map(socket => socket.readyState),
+            };
+            window.addEventListener('online', () => { window.starlineRecovery.online += 1; });
+            window.dispatchEvent(new Event('online'));
+        }"""
         )
+        try:
+            station.wait_for_function(
+                "(index) => window.starlineSockets.slice(index + 1).some(s => s.readyState === WebSocket.OPEN)",
+                arg=old_socket,
+                polling=100,
+            )
+        except Exception:
+            print(
+                "Starline recovery diagnostic:",
+                station.evaluate(
+                    """() => ({
+                    hidden: document.hidden,
+                    online: navigator.onLine,
+                    events: window.starlineRecovery,
+                    sockets: window.starlineSockets.map(socket => socket.readyState),
+                })"""
+                ),
+                flush=True,
+            )
+            raise
         station.wait_for_function(
             "(index) => window.starlineSockets[index].readyState === WebSocket.CLOSED",
             arg=old_socket,
