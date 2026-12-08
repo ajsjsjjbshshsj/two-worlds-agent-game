@@ -1,5 +1,7 @@
 # 四档性能记录与移动真机验收单
 
+R3 复测分开记录绘制间隔、RAF 和 CPU 回调耗时，补充了升降档及后台生命周期验证。新证据与 iPhone、Android 的独立待验收记录见 [R3 专项报告](../t17-3-6-6-r3-performance-frame-pacing.md)。以下保留量产前审查时的原始记录。
+
 Windows 原生 Chrome 158.0.8127.38 和 Edge 158.0.4370.45，ANGLE/D3D11 实际返回 NVIDIA GeForce RTX 4060 Laptop GPU，驱动 581.80。两浏览器分别对星轨 A 站台、B 驾驶室跑四档，每格 15 秒，共 16 个窗口。横屏 1280×800，竖屏 390×844，模拟设备 DPR 为 2。采样为真实 GPU、WebGL 和游戏路由，个人快照与 WS 由测试夹具提供。两人的真实后端轨迹另测。[Chrome 原始记录](pc-chrome.json) · [Edge 原始记录](pc-edge.json)
 
 |画质|目标 FPS / 帧时|DPR 上限 / 实际|三角面 / draw calls / 纹理上限|实测平均 FPS 范围|绘制 p95 ms 范围|首次热点可操作 ms|
