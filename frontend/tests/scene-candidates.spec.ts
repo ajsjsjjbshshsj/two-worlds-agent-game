@@ -1,48 +1,131 @@
-import { mount } from '@vue/test-utils'
-import { expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, expect, it, vi } from 'vitest'
 import SceneRenderer from '../src/components/game/SceneRenderer.vue'
-import { scenePlate } from '../src/components/game/scene-plates'
+import { allowsScenePlate, loadScenePlate } from '../src/components/game/scene-plates'
 import { parseGame } from '../src/types/game'
 import { game } from './game-fixture'
 
-function scene(script: string, role: string) {
+afterEach(() => vi.unstubAllEnvs())
+
+async function settle(view: ReturnType<typeof mount>, selector: string, src?: string) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const found = view.find(selector)
+    if (found.exists() && (src === undefined || found.attributes('src') === src)) return
+    await flushPromises()
+  }
+}
+
+function scene(script: string, role: string, version = '1.2.0', stage?: string) {
   return parseGame({
     ...game(),
     script_id: script,
+    script_version: version,
     role,
-    scene_id: script === 'lighthouse' ? 'calibration' : 'survey',
+    scene_id: stage ?? (script === 'lighthouse' ? 'calibration' : 'survey'),
     presentation: { background: null, cues: [] },
   })
 }
 
-it('shows one role plate during a session and releases it when the session ends', async () => {
-  const plate = scenePlate('starline', 'a')
-  expect(plate?.alt).toContain('不含轨道编号')
-  expect(scenePlate('starline', 'b')?.alt).toContain('不含功率读数')
-  expect(scenePlate('lighthouse', 'a')?.alt).toContain('不含角度')
-  expect(scenePlate('lighthouse', 'b')?.alt).toContain('不含落点名称')
+it('keeps an exact version and scene whitelist', () => {
+  expect(allowsScenePlate('starline', '1.2.0', 'a', 'survey')).toBe(true)
+  expect(allowsScenePlate('starline', '1.2.0', 'b', 'completed')).toBe(true)
+  expect(allowsScenePlate('lighthouse', '1.2.0', 'a', 'repair')).toBe(true)
+  expect(allowsScenePlate('lighthouse', '1.2.0', 'b', 'decision')).toBe(true)
+  for (const version of ['1.0.0', '1.1.0', '1.2', '1.2.1', '1.10.0']) {
+    expect(allowsScenePlate('starline', version, 'a', 'survey')).toBe(false)
+    expect(allowsScenePlate('lighthouse', version, 'b', 'calibration')).toBe(false)
+  }
+  expect(allowsScenePlate('starline', '1.2.0', 'a', 'calibration')).toBe(false)
+  expect(allowsScenePlate('lighthouse', '1.2.0', 'b', 'survey')).toBe(false)
+  expect(allowsScenePlate('unknown', '1.2.0', 'a', 'survey')).toBe(false)
+  expect(allowsScenePlate('starline', '1.2.0', 'c', 'survey')).toBe(false)
+})
+
+it('does not load a plate from the default build or a query string', async () => {
+  window.history.replaceState(null, '', '/saves/save_one?candidates=1')
+  expect(await loadScenePlate('starline', '1.2.0', 'a', 'survey')).toBeNull()
   const view = mount(SceneRenderer, {
     props: { snapshot: scene('starline', 'a'), sessionGeneration: 3 },
   })
+  await flushPromises()
+  expect(view.find('.scene-candidate').exists()).toBe(false)
+  expect(view.find('svg').exists()).toBe(true)
+  view.unmount()
+})
+
+it('shows only the current 1.2.0 role and drops the previous image', async () => {
+  vi.stubEnv('VITE_SCENE_CANDIDATES', '1')
+  const plate = await loadScenePlate('starline', '1.2.0', 'a', 'survey')
+  expect(plate?.alt).toContain('不含轨道编号')
+  expect((await loadScenePlate('starline', '1.2.0', 'b', 'survey'))?.alt).toContain('不含功率读数')
+  expect((await loadScenePlate('lighthouse', '1.2.0', 'a', 'calibration'))?.alt).toContain(
+    '不含角度',
+  )
+  expect((await loadScenePlate('lighthouse', '1.2.0', 'b', 'calibration'))?.alt).toContain(
+    '不含落点名称',
+  )
+  expect(await loadScenePlate('starline', '1.0.0', 'a', 'survey')).toBeNull()
+  const view = mount(SceneRenderer, {
+    props: { snapshot: scene('starline', 'a'), sessionGeneration: 3 },
+  })
+  await settle(view, '.scene-candidate')
   const image = view.get('.scene-candidate')
   expect(image.attributes('src')).toBe(plate?.src)
   expect(image.attributes('data-review')).toBe('production_candidate')
-  expect(view.find('.scene-background').exists()).toBe(false)
+  expect(view.text()).toContain('尚未签核')
+  const next = await loadScenePlate('starline', '1.2.0', 'b', 'survey')
+  await view.setProps({ snapshot: scene('starline', 'b') })
+  await settle(view, '.scene-candidate', next?.src)
+  expect(view.get('.scene-candidate').attributes('src')).toBe(next?.src)
+  expect(view.find(`img[src="${plate?.src}"]`).exists()).toBe(false)
+  await view.setProps({ snapshot: scene('starline', 'a', '1.1.0') })
+  await flushPromises()
+  expect(view.find('.scene-candidate').exists()).toBe(false)
   await view.setProps({ sessionGeneration: undefined })
   expect(view.find('img').exists()).toBe(false)
   view.unmount()
 })
 
-it('does not show the partner plate or a plate without a session', () => {
+it('restores the SVG after a stale or current candidate error without blocking the hotspot', async () => {
+  vi.stubEnv('VITE_SCENE_CANDIDATES', '1')
   const view = mount(SceneRenderer, {
     props: { snapshot: scene('lighthouse', 'b'), sessionGeneration: 1 },
   })
-  expect(view.get('.scene-candidate').attributes('src')).toBe(scenePlate('lighthouse', 'b')?.src)
-  expect(view.get('.scene-candidate').attributes('src')).not.toBe(
-    scenePlate('lighthouse', 'a')?.src,
-  )
-  const idle = mount(SceneRenderer, { props: { snapshot: scene('starline', 'b') } })
-  expect(idle.find('img').exists()).toBe(false)
+  await settle(view, '.scene-candidate')
+  const image = view.get('.scene-candidate').element as HTMLImageElement
+  const current = image.dataset.ticket
+  image.dataset.ticket = '0'
+  await view.get('.scene-candidate').trigger('error')
+  expect(view.find('.scene-candidate').exists()).toBe(true)
+  image.dataset.ticket = current
+  await view.get('.scene-candidate').trigger('error')
+  expect(view.find('.scene-candidate').exists()).toBe(false)
+  expect(view.find('.prototype-sky').exists()).toBe(true)
+  await view.get('.device-hotspot').trigger('click')
+  expect(view.emitted('focusDevice')).toEqual([['emitter']])
   view.unmount()
-  idle.unmount()
+})
+
+it('lets a failed protected background fall back to the candidate plate', async () => {
+  vi.stubEnv('VITE_SCENE_CANDIDATES', '1')
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('test', { headers: { 'Content-Type': 'image/png' } })),
+  )
+  const snapshot = scene('starline', 'a')
+  snapshot.presentation.background = {
+    asset_id: 'background_one',
+    kind: 'image',
+    alt_text: 'TEST-ONLY',
+    transcript: null,
+  }
+  const view = mount(SceneRenderer, { props: { snapshot, sessionGeneration: 4 } })
+  await flushPromises()
+  expect(view.find('.scene-background').exists()).toBe(true)
+  expect(view.find('.scene-candidate').exists()).toBe(false)
+  await view.get('.scene-background').trigger('error')
+  await settle(view, '.scene-candidate')
+  expect(view.find('.scene-background').exists()).toBe(false)
+  expect(view.get('.scene-candidate').attributes('data-review')).toBe('production_candidate')
+  view.unmount()
 })

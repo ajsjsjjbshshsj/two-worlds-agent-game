@@ -98,3 +98,44 @@ GitHub CI 以本 PR 的 Checks 为准，这里不预先写成全部通过。
 ## 12. 下一阶段
 
 R4.2 需要：播放器实际接受的视频封装、四个代表镜头的分镜，以及不包含私人答案的字幕。若本机仍没有 Blender，v003 模型继续记为阻塞，不另造空 GLB。R4.4 应在 PR #83 合并后，再对没改坏的帧调度做性能回归。
+
+## 13. R4.1-R1 · 候选素材隔离
+
+### 原审查问题
+
+PR #84 已合并到 `97bba22`。它的四张底图会进入默认生产包，并且只按剧本和角色选择，不看内容版本。
+
+### PR #83
+
+2026-12-08 复查时 [PR #83](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/pull/83) 仍是打开状态，没有合并提交。本轮只把工作分支快进到已含 PR #84 的 `codex/bootstrap@97bba22`。没有合并 R3，也没有把它的帧调度算进这次验收。R3 联合验收保持阻塞。
+
+### 构建开关
+
+`VITE_SCENE_CANDIDATES=1` 才加载候选底图。默认生产构建不设置它。地址参数不能打开。开关是构建配置，只能用于受控内部预览，不能部署到正式公网。
+
+启用后，页面显示「内部候选美术 · 尚未签核，不能用于正式发行。」只接受星轨 1.2.0 的 `survey`、`boarding`、`decision`、`completed`，以及灯塔 1.2.0 的 `calibration`、`repair`、`decision`、`completed`。1.0.0、1.1.0、未知版本和未知场景没有候选图。判断是完整字符串相等，不是前缀或大于等于。
+
+受保护背景成功时，候选图不显示。受保护背景失败后，只有内部预览才落到候选图。候选图下载或解码失败时移除图片，天空和地面回到原 SVG，热点仍可点击。旧图片的失败事件带有过期票据，不会清掉当前图片。
+
+### 两种构建
+
+源文件台账仍是 73 行，四张图仍是 `production_candidate`，`approved` 仍是 0。默认 `frontend/dist` 不得包含这四张 PNG 或其 base64。`frontend/dist-candidates` 可以包含它们，但 `sw.js` 仍不预缓存。审计命令分别是：
+
+```powershell
+uv run --locked python -m tests.performance_asset_audit
+uv run --locked python -m tests.performance_asset_audit --bundle candidates --dist ..\frontend\dist-candidates
+```
+
+第二条要先在 frontend 用 `VITE_SCENE_CANDIDATES=1` 构建到 `dist-candidates`。
+
+### 浏览器与性能
+
+`frontend/e2e/scene_candidates.py` 在 `VITE_SCENE_CANDIDATES=1` 的开发服务器上检查图片 `decode()`、1280×720、只请求当前角色的文件、1.0.0 不显示，以及 404 后 SVG 和回声闸仍在。`--release` 对着未设置该开关的开发服务器，确认 `?candidates=1` 也不会出图。生产包是否包含 PNG 以 `frontend/dist` 和 `frontend/dist-candidates` 的审计为准，不把这次浏览器夹具说成生产包预览。这些都是 HTTP/WS 夹具页面，不是真实双人后端通关。
+
+没有重跑四档帧时，也没有手机 GPU 样本。新增底图只在内部预览构建下载，默认生产包不携带这 1,602,783 字节。不能因此说页面性能已经复验。
+
+GitHub CI 以本轮 PR 的 Checks 为准。这里不预先写成全部通过。
+
+剧情动画、音频、Blender v003 和权利签核都没有开始。T17.3.6.6 仍未完成。
+
+R4.2 需要：播放器实际接受的视频封装、四个代表镜头的分镜，以及不包含私人答案的字幕。若本机仍没有 Blender，v003 模型继续记为阻塞，不另造空 GLB。R4.4 应在 PR #83 合并后，再对没改坏的帧调度做性能回归。

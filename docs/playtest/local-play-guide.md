@@ -59,6 +59,18 @@
 - 已收到成功反馈后，两边可分别按 F5。重启测试用 `docker compose -f compose.demo.yml restart backend`。等连接恢复，核对双方场景、进度和自己的线索。若仍未同步，点“重新读取 / 获取搭档进度”。结果未知时，先在原页面核对原请求，特别是标记和复核等结构化操作；刷新会失去本页尚未确认的请求编号。
 - 如打不开网页，检查 Docker Desktop、当前目录、`docker compose -f compose.demo.yml ps` 和端口占用。书架没有 1.2.0 时先核对生成器输出，再确认是否在已绑定旧版的房间。遇到隐私串号、存档丢失或持续不同步时暂停，并填写[试玩记录表](starline-s03-playtest-checklist.md)。
 
+## 内部候选场景底图
+
+Docker 里的默认页面不包含未签核的四张场景底图，地址参数也不能打开它们。内部预览要另起一个开发服务器，并只在受控环境使用：
+
+```powershell
+cd frontend
+$env:VITE_SCENE_CANDIDATES = '1'
+node .\node_modules\vite\bin\vite.js --host 127.0.0.1 --port 5207 --strictPort
+```
+
+页面会标明「内部候选美术 · 尚未签核」。这个开关是构建配置，不是登录凭证，不能带到正式公网。
+
 ## 停止与清理
 
 在项目根目录运行 `docker compose -f compose.demo.yml down`，下次按相同目录和 Compose 文件启动即可恢复。若明确要永久删除本项目 Demo 的全部账号、房间和进度，使用 `docker compose -f compose.demo.yml down -v`。这是清空试玩库，不是重启步骤。需要同时移除合成素材时，先核对当前目录及 `.local-demo-content/manifest.json` 的本地 Demo 标记，再执行 `Remove-Item -LiteralPath .local-demo-content -Recurse -Force`。关闭无痕窗口，或在浏览器设置中清除此本机地址的站点数据。

@@ -204,7 +204,7 @@ def inventory(temp):
     return rows
 
 
-def check_public_bundle(rows, temp):
+def check_public_bundle(rows, temp, bundle, dist):
     icons = {
         "pwa/" + name
         for name in (
@@ -219,28 +219,47 @@ def check_public_bundle(rows, temp):
     assert {
         p.relative_to(public).as_posix() for p in public.rglob("*") if p.is_file()
     } == shell | {"pwa/LICENSE.txt", "favicon.ico"}
-    dist = ROOT / "frontend/dist"
-    approved_media = {
+    candidates = [row for row in rows if row["review"] == "production_candidate"]
+    assert len(candidates) == 4
+    assert not any(row["review"] == "approved" for row in rows)
+    candidate_payloads = [(ROOT / row["file"]).read_bytes() for row in candidates]
+    released_media = {
         row["sha256"]
         for row in rows
         if row["file"].startswith("frontend/src/3d/assets/")
+        and row["review"] != "production_candidate"
     }
     observed_media = set()
+    blobs = []
     fixture_bytes = {
         path.read_bytes()
         for path in (temp / "drafts").rglob("*")
         if path.suffix in {".png", ".wav"}
     }
-    for path in (dist / "assets").iterdir():
-        raw = path.read_bytes()
-        if path.suffix in {".js", ".css"}:
+    for path in dist.rglob("*"):
+        if path.is_file():
+            blobs.append((path, path.read_bytes()))
+    for path, raw in blobs:
+        if path.parent == dist / "assets" and path.suffix in {".js", ".css"}:
             assert not any(base64.b64encode(blob) in raw for blob in fixture_bytes), (
                 "Embedded private fixture in app shell"
             )
-        else:
+        elif path.parent == dist / "assets":
             observed_media.add(hashlib.sha256(raw).hexdigest())
-    assert observed_media == approved_media, "Unexpected or missing bundled media"
-    worker = (dist / "sw.js").read_text("utf-8")
+    expected = set(released_media)
+    if bundle == "candidates":
+        expected.update(row["sha256"] for row in candidates)
+    else:
+        for path, raw in blobs:
+            for payload in candidate_payloads:
+                assert payload not in raw, path
+                assert base64.b64encode(payload) not in raw, path
+    assert observed_media == expected, "Unexpected or missing bundled media"
+    worker_path = dist / "sw.js"
+    worker = worker_path.read_text("utf-8")
+    assert all(
+        payload not in worker_path.read_bytes() for payload in candidate_payloads
+    )
     config, _ = json.JSONDecoder().raw_decode(worker.rsplit("const config = ", 1)[1])
     paths = {entry["path"] for entry in config["resources"]}
     for entry in config["resources"]:
@@ -259,11 +278,16 @@ def check_public_bundle(rows, temp):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--write-ledger", action="store_true")
+    parser.add_argument(
+        "--bundle", choices=("default", "candidates"), default="default"
+    )
+    parser.add_argument("--dist", type=Path)
     args = parser.parse_args()
+    dist = args.dist or ROOT / "frontend/dist"
     with TemporaryDirectory() as directory:
         temp = Path(directory)
         rows = inventory(temp)
-        check_public_bundle(rows, temp)
+        check_public_bundle(rows, temp, args.bundle, dist)
     out = io.StringIO()
     writer = csv.DictWriter(out, ["version", *rows[0]], lineterminator="\n")
     writer.writeheader()
@@ -275,7 +299,7 @@ def main():
         assert LEDGER.read_text("utf-8") == out.getvalue(), (
             "Asset ledger differs; review bytes and rights before updating"
         )
-    print(f"Verified {len(rows)} ledger entries and built service worker allowlist")
+    print(f"Verified {len(rows)} ledger entries and the {args.bundle} bundle at {dist}")
 
 
 if __name__ == "__main__":

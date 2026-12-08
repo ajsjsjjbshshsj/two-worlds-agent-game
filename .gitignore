@@ -12,6 +12,7 @@ __pycache__/
 # Frontend dependencies and build artifacts
 node_modules/
 dist/
+dist-candidates/
 build/
 coverage/
 .coverage
