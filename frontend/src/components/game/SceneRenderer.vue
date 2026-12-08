@@ -10,6 +10,7 @@ import {
 } from '../../services/causal-performance'
 import { animatePerformance } from '../../services/performance-animation'
 import LighthouseScene from './LighthouseScene.vue'
+import { scenePlate } from './scene-plates'
 import StarlineScene from './StarlineScene.vue'
 import { deviceLabel } from './device-labels'
 import { choiceLabel, fieldLabel } from './game-labels'
@@ -136,6 +137,11 @@ onBeforeUnmount(clear)
 const visual = computed(() =>
   Object.fromEntries((props.snapshot.presentation.visual_state ?? []).map((v) => [v.id, v.value])),
 )
+const candidate = computed(() => {
+  if (props.sessionGeneration === undefined) return null
+  if (images.value.some((image) => image.layer === null)) return null
+  return scenePlate(props.snapshot.script_id, props.snapshot.role)
+})
 </script>
 <template>
   <section
@@ -155,6 +161,13 @@ const visual = computed(() =>
         :alt="image.alt"
         @error="imageFailed(image.id)"
       />
+      <img
+        v-if="candidate"
+        class="scene-candidate"
+        :src="candidate.src"
+        :alt="candidate.alt"
+        data-review="production_candidate"
+      />
       <svg
         ref="svg"
         viewBox="0 0 800 430"
@@ -171,7 +184,7 @@ const visual = computed(() =>
           fill="#e3bd7a"
           opacity=".7"
         />
-        <path d="M0 285 Q190 235 390 285 T800 280 V430 H0Z" fill="#0d2537" />
+        <path class="scene-ground" d="M0 285 Q190 235 390 285 T800 280 V430 H0Z" fill="#0d2537" />
         <LighthouseScene
           v-if="snapshot.script_id === 'lighthouse'"
           :stage="snapshot.scene_id"
@@ -284,6 +297,7 @@ const visual = computed(() =>
   z-index: 1;
 }
 .scene-background,
+.scene-candidate,
 .scene-overlay {
   position: absolute;
   inset: 0;
@@ -292,7 +306,8 @@ const visual = computed(() =>
   max-height: none;
   pointer-events: none;
 }
-.scene-background {
+.scene-background,
+.scene-candidate {
   z-index: 0;
   object-fit: cover;
 }
@@ -302,5 +317,11 @@ const visual = computed(() =>
 }
 .scene-stage:has(.scene-background) .prototype-sky {
   opacity: 0.2;
+}
+.scene-stage:has(.scene-candidate) .prototype-sky {
+  opacity: 0.12;
+}
+.scene-stage:has(.scene-candidate) .scene-ground {
+  opacity: 0.42;
 }
 </style>
