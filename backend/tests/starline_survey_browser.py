@@ -324,8 +324,27 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
     def restore_live_connection(previous):
         station.bring_to_front()
         station.context.set_offline(False)
+        # Repeated offline emulation can leave Chromium unable to finish a
+        # request after navigator.onLine is already true. Clearing it lets
+        # the app verify the session and open its own socket.
+        browser = station.context.new_cdp_session(station)
+        browser.send("Network.disable")
+        browser.detach()
         station.wait_for_function("navigator.onLine === true", polling=100)
         station.wait_for_function("document.visibilityState === 'visible'", polling=100)
+        station.wait_for_function(
+            """async () => {
+                try {
+                    const response = await fetch('/api/me', {credentials: 'same-origin'});
+                    window.starlineRecovery.me = response.status;
+                    return response.ok;
+                } catch (error) {
+                    window.starlineRecovery.me = String(error);
+                    return false;
+                }
+            }""",
+            polling=200,
+        )
         station.evaluate("window.dispatchEvent(new Event('online'))")
         try:
             station.wait_for_function(
@@ -343,6 +362,7 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
                     events: window.starlineRecovery,
                     sockets: window.starlineSockets.map(socket => socket.readyState),
                     closes: window.starlineRecovery.closes,
+                    me: window.starlineRecovery.me,
                 })"""
                 ),
                 flush=True,
