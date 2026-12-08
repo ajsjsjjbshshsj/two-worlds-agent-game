@@ -35,7 +35,9 @@ export function connectSaveSocket(
   socket.onclose = ({ code }) => {
     socket.onmessage = null
     socket.onclose = null
-    if (current()) onClose(code)
+    // The owner decides whether this socket is still current. Skipping the
+    // callback here kept a closed socket registered and blocked the next one.
+    onClose(code)
   }
   return () => {
     socket.onmessage = null

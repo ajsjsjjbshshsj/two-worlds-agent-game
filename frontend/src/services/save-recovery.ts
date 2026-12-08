@@ -36,6 +36,8 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
   let retryTimer: number | undefined
   let pollTimer: number | undefined
   let watchdog: number | undefined
+  let reviveTimer: number | undefined
+  let cycling = false
 
   const available = () => !document.hidden && !pageHidden && navigator.onLine
   const active = () => !stopped && !paused && available() && options.current()
@@ -70,6 +72,23 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
     }, retryDelay(failures++))
   }
 
+  function scheduleRevive() {
+    // Offline and pagehide can arrive after the document is already visible
+    // and online. One later look at that state restarts recovery; waiting for
+    // another event leaves every socket closed.
+    if (stopped || reviveTimer !== undefined) return
+    reviveTimer = window.setTimeout(() => {
+      reviveTimer = undefined
+      if (stopped || cycling) return
+      if (!document.hidden) pageHidden = false
+      if (!available() || !options.current()) return
+      if (!paused && (live || closeSocket || retryTimer !== undefined)) return
+      paused = false
+      publish('connecting', false)
+      void cycle()
+    }, 0)
+  }
+
   function lostSocket(code: number) {
     const invalidate = live || state === 'connecting'
     disconnect()
@@ -101,21 +120,31 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
     )
       return
     let close: () => void
-    const current = () => active() && closeSocket === close
+    const owned = () => closeSocket === close
     try {
       close = connectSaveSocket(
         id,
-        current,
+        () => active() && owned(),
         (next) => {
-          if (!options.accept(next, !live)) return
+          if (!owned() || !active() || !options.accept(next, !live)) return
           live = true
           failures = 0
           publish('live', true)
           expectActivity()
         },
-        lostSocket,
+        (code) => {
+          if (!owned() || stopped) return
+          if (!active()) {
+            closeSocket = undefined
+            live = false
+            if (code === 4401 || code === 4403 || code === 4404) lostSocket(code)
+            else scheduleRevive()
+            return
+          }
+          lostSocket(code)
+        },
         () => {
-          if (live) expectActivity()
+          if (live && owned()) expectActivity()
         },
       )
       closeSocket = close
@@ -149,23 +178,29 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
   }
 
   async function cycle() {
-    if (!active()) return
+    if (!active() || cycling) return
+    cycling = true
     const generation = activityGeneration
-    if (needsVerification) {
-      const verified = await options.verify()
-      if (!active() || generation !== activityGeneration) return
-      if (!verified) {
-        scheduleRetry()
-        return
+    try {
+      if (needsVerification) {
+        const verified = await options.verify()
+        if (!active() || generation !== activityGeneration) return
+        if (!verified) {
+          scheduleRetry()
+          return
+        }
+        needsVerification = false
       }
-      needsVerification = false
+      const reading = refresh()
+      connect()
+      await reading
+      if (generation !== activityGeneration) return
+      connect()
+      if (!closeSocket) scheduleRetry()
+    } finally {
+      cycling = false
+      if (!stopped && !active()) scheduleRevive()
     }
-    const reading = refresh()
-    connect()
-    await reading
-    if (generation !== activityGeneration) return
-    connect()
-    if (!closeSocket) scheduleRetry()
   }
 
   function suspend() {
@@ -173,6 +208,9 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
     needsVerification = true // Online is a hint; every gap must recheck the session.
     cancelWork()
     publish(document.hidden || pageHidden ? 'paused' : 'offline', false)
+    window.clearTimeout(reviveTimer)
+    reviveTimer = undefined
+    scheduleRevive()
   }
 
   function resume() {
@@ -181,6 +219,8 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
     if (!document.hidden) pageHidden = false
     if (!available()) suspend()
     else if (paused && !stopped && options.current()) {
+      window.clearTimeout(reviveTimer)
+      reviveTimer = undefined
       paused = false
       publish('connecting', false)
       void cycle()
@@ -203,6 +243,8 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
 
   function stop() {
     stopped = true
+    window.clearTimeout(reviveTimer)
+    reviveTimer = undefined
     cancelWork()
     document.removeEventListener('visibilitychange', resume)
     window.removeEventListener('offline', suspend)

@@ -25,7 +25,7 @@ def play_live(root, api, ui, *, lose_install_response=False):
         window.starlineCues = [];
         window.starlineSockets = [];
         window.starlineSocketVersions = [];
-        window.starlineRecovery = {online: 0};
+        window.starlineRecovery = {online: 0, closes: []};
         window.addEventListener('online', () => { window.starlineRecovery.online += 1; });
         const getContext = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = function(type, options) {
@@ -38,6 +38,9 @@ def play_live(root, api, ui, *, lose_install_response=False):
                 const socket = new target(...args);
                 if (socket.url.includes('/api/ws/saves/')) {
                     window.starlineSockets.push(socket);
+                    socket.addEventListener('close', event => {
+                        window.starlineRecovery.closes.push(event.code);
+                    });
                     const versions = [];
                     window.starlineSocketVersions.push(versions);
                     socket.addEventListener('message', event => {
@@ -339,6 +342,7 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
                     online: navigator.onLine,
                     events: window.starlineRecovery,
                     sockets: window.starlineSockets.map(socket => socket.readyState),
+                    closes: window.starlineRecovery.closes,
                 })"""
                 ),
                 flush=True,

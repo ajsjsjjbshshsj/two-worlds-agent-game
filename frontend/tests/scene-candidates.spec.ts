@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import SceneRenderer from '../src/components/game/SceneRenderer.vue'
 import { allowsScenePlate, loadScenePlate } from '../src/components/game/scene-plates'
 import { parseGame } from '../src/types/game'
@@ -23,6 +23,15 @@ vi.mock('../src/components/game/scene-plates', async () => {
           })
         : actual.loadScenePlate(...args),
   }
+})
+
+beforeEach(() => {
+  // jsdom loads an <img> only when the optional canvas package is installed.
+  // A Vite asset URL then fails and dispatches error, and the component
+  // removes the candidate before the assertion can see it. The removal itself
+  // is covered by an explicit error event below.
+  const loader = (window as unknown as { _resourceLoader?: { fetch: () => null } })._resourceLoader
+  if (loader) vi.spyOn(loader, 'fetch').mockReturnValue(null)
 })
 
 afterEach(() => {
