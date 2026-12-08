@@ -156,4 +156,12 @@ Actions [48062273712](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/ac
 
 可见文档现在会清掉这个过期标记。文档仍处于隐藏时，恢复继续暂停。测试仍要求真实应用拉起新的 OPEN 连接，并在超时前打印隐藏状态、在线状态和 socket readyState，不记录账号或线索。R3 报告里的 GPU timer、真机和 p95 差距保持原样。
 
+## 16. R4.1-R3 · 三次恢复与联合核对
+
+同一星轨 3D 会话现在连续做三次断网和恢复。第一轮仍由列车端发布一次施工位置，随后两轮不再提交命令。每一轮都从上一轮已经打开的真实连接开始，确认旧连接关闭、页面可见、新连接由应用自己打开，并且进度停在第 22 步。本机命令 `uv run --locked python -m tests.starline_survey_browser --3d` 打印了 “three consecutive WebSocket recoveries passed”。
+
+Actions [48065938802](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48065938802) 在这次改动之前为 15/15。默认生产包不含四张候选 PNG。内部候选包含这四张，PWA 不预缓存。台账 73 行，`approved` 为 0。
+
+联合采样使用 Edge 158.0.4370.61、`STARLINE_NATIVE_GL=1`、四档各 15 秒、横竖屏。适配器是 ANGLE / D3D11 / NVIDIA GeForce RTX 4060 Laptop GPU。`gpu_ms` 仍是空。升档和降档都是 0。PC 档绘制 p95 为 16.8 ms，手机档为 33.5 ms，仍比 16.7 / 33.3 ms 的严格目标高约 0.1–0.2 ms。桌面横屏的有效 DPR 约 1，竖屏更高；这是桌面 GPU 上的视口模拟，不是 iPhone 或 Android。这次采样不替换 [R3 原始记录](t17-3-6-6/r3-edge-after.json)，也不把持续帧时验收改成通过。
+
 R4.2 需要：播放器实际接受的视频封装、四个代表镜头的分镜，以及不包含私人答案的字幕。若本机仍没有 Blender，v003 模型继续记为阻塞，不另造空 GLB。R4.4 应在 PR #83 合并后，再对没改坏的帧调度做性能回归。

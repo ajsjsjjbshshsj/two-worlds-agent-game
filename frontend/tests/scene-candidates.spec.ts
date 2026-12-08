@@ -5,7 +5,31 @@ import { allowsScenePlate, loadScenePlate } from '../src/components/game/scene-p
 import { parseGame } from '../src/types/game'
 import { game } from './game-fixture'
 
-afterEach(() => vi.unstubAllEnvs())
+const held = vi.hoisted(() => ({
+  enabled: false,
+  resolvers: [] as Array<(plate: { src: string; alt: string; key: string } | null) => void>,
+}))
+
+vi.mock('../src/components/game/scene-plates', async () => {
+  const actual = await vi.importActual<typeof import('../src/components/game/scene-plates')>(
+    '../src/components/game/scene-plates',
+  )
+  return {
+    ...actual,
+    loadScenePlate: (...args: Parameters<typeof actual.loadScenePlate>) =>
+      held.enabled
+        ? new Promise((resolve) => {
+            held.resolvers.push(resolve)
+          })
+        : actual.loadScenePlate(...args),
+  }
+})
+
+afterEach(() => {
+  held.enabled = false
+  held.resolvers.length = 0
+  vi.unstubAllEnvs()
+})
 
 async function settle(view: ReturnType<typeof mount>, selector: string, src?: string) {
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -156,5 +180,28 @@ it('hides every plate without a session, and after a 401 until a new session exi
   expect(view.get('.scene-candidate').attributes('src')).toContain('lighthouse-a-tower')
   expect(view.find('img[src*="starline-b-cab"]').exists()).toBe(false)
   view.unmount()
+  await flushPromises()
+})
+
+it('keeps the newer plate when an older request resolves afterwards', async () => {
+  held.enabled = true
+  const view = mount(SceneRenderer, {
+    props: { snapshot: scene('starline', 'a'), sessionGeneration: 8 },
+  })
+  await flushPromises()
+  await view.setProps({ snapshot: scene('starline', 'b') })
+  await flushPromises()
+  expect(held.resolvers).toHaveLength(2)
+  held.resolvers[1]!({ src: '/starline-b.png', alt: 'b', key: 'b' })
+  await flushPromises()
+  held.resolvers[0]!({ src: '/starline-a.png', alt: 'a', key: 'a' })
+  await flushPromises()
+  expect(view.get('.scene-candidate').attributes('src')).toBe('/starline-b.png')
+  const image = view.get('.scene-candidate').element as HTMLImageElement
+  image.dataset.ticket = '0'
+  await view.get('.scene-candidate').trigger('error')
+  expect(view.get('.scene-candidate').attributes('src')).toBe('/starline-b.png')
+  view.unmount()
+  held.resolvers[0]!({ src: '/late.png', alt: 'late', key: 'late' })
   await flushPromises()
 })
