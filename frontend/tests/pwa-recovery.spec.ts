@@ -151,6 +151,28 @@ it('reconnects after pagehide when the document never actually hides', async () 
   vi.useRealTimers()
 })
 
+it('opens the save socket when the session check never settles', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  const verify = vi.fn(() => new Promise<boolean>(() => {}))
+  const read = vi.fn().mockResolvedValue(true)
+  const recovery = createSaveRecovery('save_one', {
+    current: () => true,
+    hasSnapshot: () => true,
+    read,
+    verify,
+    status: vi.fn(),
+    accept: () => false,
+    denied: vi.fn(),
+  })
+  const opening = recovery.open()
+  await vi.advanceTimersByTimeAsync(4000)
+  await opening
+  expect(read).toHaveBeenCalled()
+  recovery.stop()
+  vi.useRealTimers()
+})
+
 it('a hidden document stays suspended when the network returns', async () => {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })

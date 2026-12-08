@@ -4,6 +4,7 @@ import { connectSaveSocket } from './websocket'
 const RETRY_MS = [500, 1000, 2000, 4000, 8000, 15000]
 const HTTP_INTERVAL = 15000
 const SOCKET_DEADLINE = 25000
+const VERIFY_DEADLINE = 4000
 
 export function retryDelay(attempt: number) {
   return Math.round(RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)]! * (0.8 + Math.random() * 0.4))
@@ -183,13 +184,30 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
     const generation = activityGeneration
     try {
       if (needsVerification) {
-        const verified = await options.verify()
+        // A session check that never settles must not pin the socket shut.
+        // An explicit rejection still waits for the next retry.
+        let timer: number | undefined
+        const outcome = await Promise.race([
+          options.verify().then(
+            (ok) => {
+              window.clearTimeout(timer)
+              return ok ? 'ok' : 'no'
+            },
+            () => {
+              window.clearTimeout(timer)
+              return 'no' as const
+            },
+          ),
+          new Promise<'timeout'>((resolve) => {
+            timer = window.setTimeout(() => resolve('timeout'), VERIFY_DEADLINE)
+          }),
+        ])
         if (!active() || generation !== activityGeneration) return
-        if (!verified) {
+        if (outcome === 'no') {
           scheduleRetry()
           return
         }
-        needsVerification = false
+        if (outcome === 'ok') needsVerification = false
       }
       const reading = refresh()
       connect()
