@@ -195,7 +195,10 @@ watch(
   { immediate: true },
 )
 const candidate = computed(() => (plateFailed.value ? null : plate.value))
-onBeforeUnmount(clear)
+onBeforeUnmount(() => {
+  plateTicket.value += 1
+  clear()
+})
 // Rendering receives effects, not partner devices, prose, conditions or puzzle rules.
 const visual = computed(() =>
   Object.fromEntries((props.snapshot.presentation.visual_state ?? []).map((v) => [v.id, v.value])),

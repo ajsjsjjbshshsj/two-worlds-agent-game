@@ -16,7 +16,12 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "docs/reports/t17-3-6-6-r4/screenshots"
+OUT = Path(
+    os.environ.get(
+        "SCENE_CANDIDATE_SCREENSHOTS",
+        ROOT / "docs/reports/t17-3-6-6-r4/screenshots",
+    )
+)
 FILES = {
     ("starline", "a"): "starline-a-platform",
     ("starline", "b"): "starline-b-cab",
@@ -105,10 +110,11 @@ def run(mode):
     )
     frames = (("landscape", 1280, 800), ("portrait", 390, 844))
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            executable_path=os.environ.get("CHROMIUM_PATH"),
-            headless=True,
-        )
+        launch = {"headless": True}
+        chromium = os.environ.get("CHROMIUM_PATH")
+        if chromium:
+            launch["executable_path"] = chromium
+        browser = playwright.chromium.launch(**launch)
         if mode == "release":
             page = browser.new_page(viewport={"width": 1280, "height": 800})
             pngs = open_save(

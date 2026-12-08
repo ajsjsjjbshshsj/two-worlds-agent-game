@@ -129,3 +129,32 @@ it('lets a failed protected background fall back to the candidate plate', async 
   expect(view.get('.scene-candidate').attributes('data-review')).toBe('production_candidate')
   view.unmount()
 })
+
+it('hides every plate without a session, and after a 401 until a new session exists', async () => {
+  vi.stubEnv('VITE_SCENE_CANDIDATES', '1')
+  const idle = mount(SceneRenderer, { props: { snapshot: scene('starline', 'a') } })
+  await flushPromises()
+  expect(idle.find('img').exists()).toBe(false)
+  idle.unmount()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(null, { status: 401 })),
+  )
+  const denied = scene('starline', 'b')
+  denied.presentation.background = {
+    asset_id: 'background_one',
+    kind: 'image',
+    alt_text: 'TEST-ONLY',
+    transcript: null,
+  }
+  const view = mount(SceneRenderer, { props: { snapshot: denied, sessionGeneration: 2 } })
+  await flushPromises()
+  expect(view.emitted('sessionExpired')).toEqual([[2]])
+  expect(view.find('.scene-candidate').exists()).toBe(false)
+  await view.setProps({ snapshot: scene('lighthouse', 'a'), sessionGeneration: 3 })
+  await settle(view, '.scene-candidate')
+  expect(view.get('.scene-candidate').attributes('src')).toContain('lighthouse-a-tower')
+  expect(view.find('img[src*="starline-b-cab"]').exists()).toBe(false)
+  view.unmount()
+  await flushPromises()
+})

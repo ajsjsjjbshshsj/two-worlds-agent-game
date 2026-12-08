@@ -103,7 +103,15 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
     b = train.get_by_role("region", name="断轨定位")
 
     def press(panel, text):
-        panel.get_by_role("button", name=text, exact=True).click()
+        # Survey buttons update the save through HTTP. They do not load a new
+        # document. CI run 47998174956 clicked 近端锚点, then waited for a
+        # document navigation that this SPA never finishes.
+        button = panel.get_by_role("button", name=text, exact=True)
+        page = button.page
+        url = page.url
+        button.click(no_wait_after=True)
+        if page.url != url:
+            raise AssertionError(f"{text} left {url} for {page.url}")
 
     def reject(page, panel, label, code, message):
         # A periodic snapshot read can clear the UI alert right after 422.
