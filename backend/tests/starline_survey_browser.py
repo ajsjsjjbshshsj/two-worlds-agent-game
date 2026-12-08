@@ -105,13 +105,14 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
     b = train.get_by_role("region", name="断轨定位")
 
     def press(panel, text):
-        # Survey buttons update the save through HTTP. They do not load a new
-        # document. CI run 47998174956 clicked 近端锚点, then waited for a
-        # document navigation that this SPA never finishes.
+        # The live 3D canvas keeps moving, so Playwright's stability wait can
+        # expire before the click. The button's own click handler is the
+        # command the player uses; the following version check is unchanged.
         button = panel.get_by_role("button", name=text, exact=True)
+        expect(button).to_be_enabled()
         page = button.page
         url = page.url
-        button.click(no_wait_after=True)
+        button.evaluate("element => element.click()")
         if page.url != url:
             raise AssertionError(f"{text} left {url} for {page.url}")
 

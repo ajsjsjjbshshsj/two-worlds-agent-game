@@ -158,7 +158,7 @@ Actions [48062273712](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/ac
 
 ## 16. R4.1-R3 · 三次恢复与联合核对
 
-同一星轨 3D 会话现在连续做三次断网和恢复。第一轮仍由列车端发布一次施工位置，随后两轮不再提交命令。每一轮都从上一轮已经打开的真实连接开始，确认旧连接关闭、页面可见、新连接由应用自己打开，并且进度停在第 22 步。本机命令 `uv run --locked python -m tests.starline_survey_browser --3d` 打印了 “three consecutive WebSocket recoveries passed”。
+同一星轨 3D 会话现在连续做三次断网和恢复。第一轮仍由列车端发布一次施工位置，随后两轮不再提交命令。每一轮都从上一轮已经打开的真实连接开始，确认旧连接关闭、页面可见、新连接由应用自己打开，并且进度停在第 22 步。本机命令 `uv run --locked python -m tests.starline_survey_browser --3d` 打印了 “three consecutive WebSocket recoveries passed”。Actions [48074490489](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48074490489) 在更早的「桥侧锚点」停下：三维画面持续变化，Playwright 一直等按钮稳定。测试改为调用按钮自己的点击处理，版本核对不变。
 
 Actions [48065938802](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48065938802) 在这次改动之前为 15/15。默认生产包不含四张候选 PNG。内部候选包含这四张，PWA 不预缓存。台账 73 行，`approved` 为 0。
 
