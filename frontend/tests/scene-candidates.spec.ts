@@ -41,11 +41,15 @@ afterEach(() => {
 })
 
 async function settle(view: ReturnType<typeof mount>, selector: string, src?: string) {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const found = view.find(selector)
+  const deadline = Date.now() + 2000
+  let found = view.find(selector)
+  while (Date.now() < deadline) {
+    found = view.find(selector)
     if (found.exists() && (src === undefined || found.attributes('src') === src)) return
     await flushPromises()
   }
+  const actual = found.exists() ? found.attributes('src') : 'missing'
+  throw new Error(`expected ${selector}${src ? ` ${src}` : ''}, received ${actual}`)
 }
 
 function scene(script: string, role: string, version = '1.2.0', stage?: string) {
