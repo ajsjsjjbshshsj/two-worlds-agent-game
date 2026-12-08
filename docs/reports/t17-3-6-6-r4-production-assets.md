@@ -1,6 +1,6 @@
 # T17.3.6.6-R4.1 · 场景候选底图
 
-基线是已合并的 `codex/bootstrap@70eaa6d`（PR #82）。[PR #83](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/pull/83) 仍是打开状态，所以本分支没有 R3 的帧时调度。本轮只做 R4.1：资产缺口、可复现的绘图脚本，以及四张接到现有游戏画面上的候选底图。没有新剧本，没有改双人规则、接口或剧本版本。
+写第 1 节时，基线是已合并的 `codex/bootstrap@70eaa6d`（PR #82）。当时 [PR #83](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/pull/83) 仍是打开状态，所以那一轮分支没有 R3 的帧时调度。那一轮只做 R4.1：资产缺口、可复现的绘图脚本，以及四张接到现有游戏画面上的候选底图。没有新剧本，没有改双人规则、接口或剧本版本。PR #83 后来已合并，当前状态见 [第 17 节](#17-当前验收)。
 
 ## 1. 实际完成的资产
 
@@ -97,7 +97,7 @@ GitHub CI 以本 PR 的 Checks 为准，这里不预先写成全部通过。
 
 ## 12. 下一阶段
 
-R4.2 需要：播放器实际接受的视频封装、四个代表镜头的分镜，以及不包含私人答案的字幕。若本机仍没有 Blender，v003 模型继续记为阻塞，不另造空 GLB。R4.4 应在 PR #83 合并后，再对没改坏的帧调度做性能回归。
+写本节时，R4.2 需要播放器实际接受的视频封装、四个代表镜头的分镜，以及不包含私人答案的字幕。若本机仍没有 Blender，v003 模型继续记为阻塞，不另造空 GLB。当时还写着等 PR #83 合并后再做帧调度回归。PR #83 现已合并，这项等待不再是当前计划。
 
 ## 13. R4.1-R1 · 候选素材隔离
 
@@ -107,7 +107,7 @@ PR #84 已合并到 `97bba22`。它的四张底图会进入默认生产包，并
 
 ### PR #83
 
-2026-12-08 复查时 [PR #83](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/pull/83) 仍是打开状态，没有合并提交。本轮只把工作分支快进到已含 PR #84 的 `codex/bootstrap@97bba22`。没有合并 R3，也没有把它的帧调度算进这次验收。R3 联合验收保持阻塞。
+2026-12-08 写本节时，[PR #83](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/pull/83) 仍是打开状态，没有合并提交。当时只把工作分支快进到已含 PR #84 的 `codex/bootstrap@97bba22`，没有把 R3 帧调度算进那次验收。这不是当前状态。
 
 ### 构建开关
 
@@ -146,7 +146,7 @@ GitHub CI 以本轮 PR 的 Checks 为准。这里不预先写成全部通过。
 
 候选页浏览器测试进入 SQLite 验收作业：5218 端口开启 `VITE_SCENE_CANDIDATES=1`，5217 端口保持关闭。截图写到 CI 临时目录，不改仓库里的历史截图。两个进程在步骤结束时关闭。
 
-PR #83 仍未合并。R3 联合验收继续阻塞。后续 Actions [48057923904](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48057923904) 的 15 项检查通过，其中包括候选页两个端口和星轨 3D。人工审查仍未完成。
+写本节时 PR #83 仍未合并。后续 Actions [48057923904](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48057923904) 的 15 项检查通过，其中包括候选页两个端口和星轨 3D。那不是最新 Actions。人工审查当时仍未完成。
 
 ## 15. 与已合并的 R3 一起看断网恢复
 
@@ -164,4 +164,8 @@ Actions [48065938802](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/ac
 
 联合采样使用 Edge 158.0.4370.61、`STARLINE_NATIVE_GL=1`、四档各 15 秒、横竖屏。适配器是 ANGLE / D3D11 / NVIDIA GeForce RTX 4060 Laptop GPU。`gpu_ms` 仍是空。升档和降档都是 0。PC 档绘制 p95 为 16.8 ms，手机档为 33.5 ms，仍比 16.7 / 33.3 ms 的严格目标高约 0.1–0.2 ms。桌面横屏的有效 DPR 约 1，竖屏更高；这是桌面 GPU 上的视口模拟，不是 iPhone 或 Android。这次采样不替换 [R3 原始记录](t17-3-6-6/r3-edge-after.json)，也不把持续帧时验收改成通过。
 
-R4.2 需要：播放器实际接受的视频封装、四个代表镜头的分镜，以及不包含私人答案的字幕。若本机仍没有 Blender，v003 模型继续记为阻塞，不另造空 GLB。R4.4 应在 PR #83 合并后，再对没改坏的帧调度做性能回归。
+## 17. 当前验收
+
+PR #83 已合并至 `32510b8`。PR #85 的代码验收头是 `0c9a5f4`。该提交的 [Actions 48076571208](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48076571208) 为 15/15。SQLite 专项里的星轨 3D 测试包含同一会话的三次连续断网恢复，并且通过。MongoDB 双浏览器测试通过。默认生产包不包含四张候选 PNG。候选构建审计通过。PWA 不预缓存这些 PNG。四张底图仍是 `production_candidate`，`approved` 仍是 0。
+
+PR #85 尚未合并。下面这些不能因为 CI 全绿而勾成完成：版权签核、Blender v003、正式剧情视频、正式音乐和音效、iPhone 与 Android 真机、GPU timer、四档持续帧时，以及 p95 严格目标。R4.2、R4.3、R4.4 仍是独立任务。T17.3.6.6 整体仍未完成。
