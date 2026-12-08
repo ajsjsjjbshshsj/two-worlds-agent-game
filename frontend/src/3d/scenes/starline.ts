@@ -76,6 +76,11 @@ export async function loadStation(view: StationView, signal: AbortSignal) {
     })
     const bridge = root.getObjectByName('rail_insert')
     if (!device || !bridge) throw new Error('Incomplete station')
+    root.traverse((object) => {
+      if (view.platform && object === device) return
+      object.updateMatrix()
+      object.matrixAutoUpdate = false
+    })
     const lamp = device.getObjectByName('instrument_lamp')
     const lightingOrigin = device.getWorldPosition(new Vector3())
     const sky = new Color()
