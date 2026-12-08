@@ -18,7 +18,18 @@ from twoworlds.content.packaged import PackagedContent
 ROOT = Path(__file__).resolve().parents[2]
 ART = ROOT / "frontend/src/3d/assets"
 SOURCE = ROOT / "art-src/starline/1.2.0/survey/manifest.json"
+CANDIDATES = ROOT / "art-src/candidates/r4.1-manifest.json"
 LEDGER = ROOT / "docs/reports/t17-3-6-6/asset-ledger.csv"
+PRIVATE_MARKERS = (
+    "track_1",
+    "track_2",
+    "track_3",
+    "blue_double",
+    "站台检修",
+    "列车功率",
+    "rescue_detour",
+    "return_station",
+)
 VERSION = "1.2.0"
 
 
@@ -159,6 +170,36 @@ def inventory(temp):
                     **measure(path),
                 )
             )
+    for entry in json.loads(CANDIDATES.read_text("utf-8"))["assets"]:
+        path = ROOT / entry["file"]
+        raw = path.read_bytes()
+        assert entry["review"] == "production_candidate"
+        for marker in PRIVATE_MARKERS:
+            assert marker.encode() not in raw, marker
+        assert b"tEXt" not in raw and b"iTXt" not in raw and b"zTXt" not in raw
+        metrics = measure(path)
+        assert (
+            metrics["sha256"] == entry["sha256"]
+            and metrics["bytes"] == entry["bytes"]
+            and metrics["resolution"] == entry["resolution"] == "1280x720"
+        )
+        reviewed_public.add(path)
+        rows.append(
+            dict(
+                asset_id=entry["asset_id"],
+                script=entry["script"],
+                role=entry["role"],
+                scenes=entry["scenes"],
+                file=entry["file"],
+                source=entry["source"],
+                author=entry["author"],
+                license=entry["license"],
+                proof=entry["rights_evidence"],
+                scope=entry["scope"],
+                review=entry["review"],
+                **metrics,
+            )
+        )
     assert reviewed_public == {p for p in ART.rglob("*") if p.is_file()}
     return rows
 

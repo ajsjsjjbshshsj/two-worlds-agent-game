@@ -50,3 +50,7 @@
 2. 看 [灯塔双浏览器](../../../backend/tests/lighthouse_cutscene_browser.py) 的 `scenario` 和 `decorate`。在 backend 运行 `uv run --locked python -m tests.lighthouse_cutscene_browser --storage sqlite`，然后指定本地测试用 `MONGO_URI` 并改为 `--storage mongo`。脚本创建并清理随机专用数据库。在 Windows 可通过 `CHROMIUM_PATH` 选择浏览器。
 3. 看[性能采样入口](../../../frontend/e2e/starline_3d.py)和[实际玩家页面采样](../../../backend/tests/browser_media_sample.py)。两个采样分别测 WebGL 绘制和游戏页面 RAF；读数解释及复现命令见性能报告。
 4. CI 保留原有验收，并在同一双浏览器矩阵中运行 Mongo 专项，在 SQLite job 执行资产及 PWA 检查。远端结果以本 PR 的 Checks 为准。手机、独显数值和负责人签核保留在 CI 之外。
+
+## R4.1 后续结果
+
+上文 69 行是本次量产前审查当时的台账。T17.3.6.6-R4.1 在不改旧行的前提下追加 4 张 `production_candidate` 场景底图，现行审计为 73 行。画面、来源和未完成项见 [R4.1 报告](../t17-3-6-6-r4-production-assets.md)。这些底图不是已签核的正式素材，T17.3.6.6 仍未放行。

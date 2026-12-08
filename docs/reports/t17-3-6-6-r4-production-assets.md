@@ -1,0 +1,100 @@
+# T17.3.6.6-R4.1 · 场景候选底图
+
+基线是已合并的 `codex/bootstrap@70eaa6d`（PR #82）。[PR #83](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/pull/83) 仍是打开状态，所以本分支没有 R3 的帧时调度。本轮只做 R4.1：资产缺口、可复现的绘图脚本，以及四张接到现有游戏画面上的候选底图。没有新剧本，没有改双人规则、接口或剧本版本。
+
+## 1. 实际完成的资产
+
+四张 1280×720 PNG。来源是 `art-src/tools/generate_scene_plates.py` 和 Pillow 12.3.0，种子写在 [清单](../../art-src/candidates/r4.1-manifest.json)。没有导入图片、字体或音源，PNG 不含 `tEXt` / `iTXt` / `zTXt`。审查状态是 `production_candidate`，不是 `approved`。
+
+| asset_id | 角色 | 字节 | SHA-256 |
+| --- | --- | ---: | --- |
+| `starline.scene.a.platform_plate` | 星轨 A | 533220 | `3566da4cfc817e8c4050066a47dbba2fab481606a9646ea4ab0de027b2b1b463` |
+| `starline.scene.b.cab_plate` | 星轨 B | 282317 | `3df8a99f5a91dd991b8930a917863999cac8271cd6801c91b84f484a1346545e` |
+| `lighthouse.scene.a.tower_plate` | 灯塔 A | 535132 | `c0d8f8a9ceb60258b8b7ae40091cad2f336918656efc7a132626ed86be2e3ea1` |
+| `lighthouse.scene.b.observatory_plate` | 灯塔 B | 252114 | `883499843b3f6383d7f7232fd8476feaeced43b3d44cead9637b0d1e9fdc126b` |
+
+有会话、且受保护背景图还没出现时，`SceneRenderer` 把当前角色这一张放在原 SVG 后面。对方的底图不加载。会话标记清空后，这张图也从页面移除。已授权的受保护背景仍然优先，候选图让位。
+
+## 2. 尚未制作的资产
+
+本机没有 Blender，`ffmpeg` 8.1.1 和 `ffprobe` 可用，ImageMagick 不在。因此没有 v003 `.blend`，也没有替换 `survey_a.glb` / `survey_b.glb`。设备锚点保持 v002。
+
+下列镜头仍没有 720p/1080p、24 FPS 的 H.264 成片。调度器继续播放既有 320×180 技术样片，本轮没有把样片改称这些镜头。
+
+| 剧本 | 候选镜头 | 状态 |
+| --- | --- | --- |
+| 星轨 | 开场、回声定位、导轨安装、信号交叉核对、机械锁定、列车接近、列车到站、绕行救援、直接归站 | missing |
+| 灯塔 | 开场、灯光扫描、信号挑战与回信、信号锁定、时钟修复、潮汐验证、航路确认、即刻引航、等待潮汐 | missing |
+
+音频同样缺失：雨、风、海浪、闸门、声呐、导轨、时钟、两套结局音乐。内容声明里的 WAV 仍是测试夹具，0.01 秒静音，不能当成正式音效。没有配音。
+
+## 3. 新旧画面
+
+v002 的三维站台和驾驶室仍是 [T17.3.6.2 的运行截图](t17-3-6-2/a-desktop.png)。那些图是 WebGL 画布，不是本轮底图。
+
+本轮底图是二维环境层。生成器直接写出的文件是离线候选，例如 [星轨 A 原图](../../frontend/src/3d/assets/candidates/starline-a-platform.png)。下面八张是真实游戏路由 `/saves/save_one` 里 `.scene-stage` 的截图，Chrome 无头，视口 1280×800 和 390×844，并打开减少动态。SVG 机关仍盖在底图上。
+
+| 画面 | 横屏 | 竖屏 |
+| --- | --- | --- |
+| 星轨 A | ![星轨 A 横屏](t17-3-6-6-r4/screenshots/starline-a-landscape.png) | ![星轨 A 竖屏](t17-3-6-6-r4/screenshots/starline-a-portrait.png) |
+| 星轨 B | ![星轨 B 横屏](t17-3-6-6-r4/screenshots/starline-b-landscape.png) | ![星轨 B 竖屏](t17-3-6-6-r4/screenshots/starline-b-portrait.png) |
+| 灯塔 A | ![灯塔 A 横屏](t17-3-6-6-r4/screenshots/lighthouse-a-landscape.png) | ![灯塔 A 竖屏](t17-3-6-6-r4/screenshots/lighthouse-a-portrait.png) |
+| 灯塔 B | ![灯塔 B 横屏](t17-3-6-6-r4/screenshots/lighthouse-b-landscape.png) | ![灯塔 B 竖屏](t17-3-6-6-r4/screenshots/lighthouse-b-portrait.png) |
+
+减少动态时，星轨 A 横屏仍能看见 `survey-gap`。没有新的剧情视频，所以没有单独的成片静帧。静态降级就是这层底图加原来的 SVG。
+
+## 4. 分镜和音频清单
+
+现有调度只绑定已授权 cue 和公共里程碑。星轨导轨安装仍用 `track-study.webm`。灯塔 L03/L05 仍用 `lighthouse-study.webm`。两段都是 320×180、24 FPS、3 秒、无声 VP9，状态保持技术样片。
+
+本轮没有新增 `cue_id`，没有按点击播放成功动画，也没有把私人线索写进画面。代表镜头要等 R4.2：先确认播放器能否在不扩大受保护视频边界的前提下选择 MP4。不能解码的成片只留在工作目录，不能绕过授权发布。
+
+## 5. 来源和授权
+
+| 类别 | 数量 | 含义 |
+| --- | ---: | --- |
+| technical_sample | 16 | 12 个星轨 v001/v002 工程、贴图、GLB，加 4 个公开技术样片。旧台账写法分别是 internal prototype 和 publicly downloadable prototype |
+| test_fixture | 53 | 双浏览器验收用的 1×1 PNG 和 0.01 秒 WAV。旧行未改 |
+| production_candidate | 4 | 本轮四张底图 |
+| approved | 0 | 没有权利人签核 |
+| missing | 见第 2 节 | 新 GLB、正式镜头、正式音频 |
+
+商业使用全部待确认。生成工具是 Pillow 12.3.0，不把脚本输出说成已取得完整版权。
+
+## 6. 运行时
+
+底图由游戏页按当前 `script_id` 和 `role` 引用。生产构建把四张 PNG 放在 `dist/assets`，不在 `sw.js` 预缓存里。四张合计 1,602,783 字节。页面一次只放一张。按 1280×720 RGBA 估算，解码约 3.5 MiB，低于手机低功耗档 24 MiB 的单项纹理上限。这不是整帧 GPU 占用。
+
+v002 几何没有变：A 站台 13,378 三角面，B 驾驶室 8,722 三角面。Draw call 预算没有新的采样。
+
+## 7. 四档性能
+
+没有重跑 PC 高/标准、手机标准/低功耗的持续帧时。原因是几何、灯光和帧调度都没改，而且 R3 的恢复逻辑还不在这个基线里。不能用这四张底图代替真机 GPU 数据。首个可操作时间本轮没有新的计时样本。
+
+## 8. SQLite 和 MongoDB
+
+领域命令、存档和媒体发布协议没有改。本轮没有重跑两条剧本的双库通关。已有通关证据仍是 R1、R2 和灯塔验收，不在这里重复算作新结果。
+
+## 9. 隐私
+
+审计读取四张 PNG 的字节，确认没有 `track_1`、`track_2`、`track_3`、`blue_double`、`rescue_detour`、`return_station`、`站台检修`、`列车功率`。替代文字只描述环境，并写明不含编号、读数或落点。角色底图按当前角色选择。没有新增私有视频接口。
+
+## 10. 本机验证
+
+| 命令 | 结果 |
+| --- | --- |
+| `node node_modules/vue-tsc/bin/vue-tsc.js --noEmit` | 通过 |
+| `node node_modules/vitest/vitest.mjs run` | 39 个文件，594 项通过 |
+| `node node_modules/vite/bin/vite.js build` | 通过。游戏分包引用四张底图，壳预缓存不含这些 PNG 和 GLB |
+| `uv run --locked python -m tests.performance_asset_audit` | 73 行指纹、构建产物和预缓存白名单通过 |
+| `frontend/e2e/scene_candidates.py` | Chrome 八张游戏页截图，候选图可见且带 `production_candidate` |
+
+GitHub CI 以本 PR 的 Checks 为准，这里不预先写成全部通过。
+
+## 11. 人工审核
+
+美术需要决定这些几何色块能否作为正式场景，或改由 Blender 出 v003。权利人需要确认 Pillow 脚本输出的使用范围。玩法和 QA 仍要看竖屏裁切后的机关是否好读。这些签核都还没有。
+
+## 12. 下一阶段
+
+R4.2 需要：播放器实际接受的视频封装、四个代表镜头的分镜，以及不包含私人答案的字幕。若本机仍没有 Blender，v003 模型继续记为阻塞，不另造空 GLB。R4.4 应在 PR #83 合并后，再对没改坏的帧调度做性能回归。
