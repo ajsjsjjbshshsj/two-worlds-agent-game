@@ -187,4 +187,6 @@ PR #85 尚未合并。下面这些不能因为 CI 全绿而勾成完成：版权
 
 `save_socket()` 先 `authenticate`，再读取存档，然后才 `accept` 并发送快照。单测用模拟套接字检查：超时后出现新的 `WebSocket`、快照写入、拒绝码不写入快照、明确失败不建连、关闭后可换新连接、`stop()` 和隐藏页面不再连接。本机 Chrome 的 `python -m tests.starline_survey_browser --3d` 再次打印三次连续恢复通过，且没有额外发布命令。
 
-默认生产构建审计通过，包内没有四张未签核 PNG。`VITE_SCENE_CANDIDATES=1` 的候选构建审计通过，Service Worker 不预缓存这些 PNG。台账仍是 73 行，四张仍是 `production_candidate`，`approved` 仍是 0。本段写入时，这一修复提交自己的 GitHub Actions 还没有结果。
+默认生产构建审计通过，包内没有四张未签核 PNG。`VITE_SCENE_CANDIDATES=1` 的候选构建审计通过，Service Worker 不预缓存这些 PNG。台账仍是 73 行，四张仍是 `production_candidate`，`approved` 仍是 0。
+
+提交 `a8e8b75` 的 [Actions 48298495538](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48298495538) 是 14/15，不是通过。前端单测、TypeScript、生产构建、全量 pytest、Ruff、uv lock、WebSocket loopback、MongoDB 仓储、MongoDB 双浏览器、Windows Local Demo、HTTPS/WSS 都成功。SQLite 作业里，`starline_survey_browser --3d` 打印了三次连续恢复通过；随后的 `--lost-install-response` 在同一次恢复等待超时。诊断是 `me: 200`，页面可见且在线，套接字仍是 `[3, 3, 3, 3]`，关闭码 `[1005, 1005, 1005, 4408]`。这一步没有新的 WebSocket。
