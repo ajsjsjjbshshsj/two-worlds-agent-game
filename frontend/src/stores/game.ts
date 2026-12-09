@@ -132,7 +132,11 @@ export const useGameStore = defineStore('game', () => {
       current,
       verify: async () => {
         await identity.verifySession()
-        return identity.authenticated && !identity.verificationUnavailable
+        if (!identity.authenticated) return false
+        // A transport failure is not a revoked account. Recovery must not
+        // expire the session or treat it as a 4401 denial.
+        if (identity.verificationUnavailable) return 'unavailable' as const
+        return true
       },
       read: (signal) => load(id, signal),
       hasSnapshot: () => snapshot.value?.id === id,

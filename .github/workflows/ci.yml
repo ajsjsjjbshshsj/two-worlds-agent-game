@@ -306,6 +306,10 @@ jobs:
           cd ../backend
           LAYOUT_BASE_URL=http://127.0.0.1:5218 uv run --locked python ../frontend/e2e/scene_candidates.py candidates
           LAYOUT_BASE_URL=http://127.0.0.1:5217 uv run --locked python ../frontend/e2e/scene_candidates.py release
+      - name: Chromium WebSocket authentication handshake
+        if: matrix.storage == 'sqlite'
+        timeout-minutes: 8
+        run: cd backend && uv run --locked python -m tests.websocket_handshake_browser
       - name: Starline S02/S03 live 3D over SQLite
         if: matrix.storage == 'sqlite'
         timeout-minutes: 8

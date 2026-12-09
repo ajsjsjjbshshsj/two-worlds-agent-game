@@ -5,6 +5,7 @@ const RETRY_MS = [500, 1000, 2000, 4000, 8000, 15000]
 const HTTP_INTERVAL = 15000
 const SOCKET_DEADLINE = 25000
 const VERIFY_DEADLINE = 4000
+const MAX_UNOPENED_HANDSHAKES = 2
 
 export function retryDelay(attempt: number) {
   return Math.round(RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)]! * (0.8 + Math.random() * 0.4))
@@ -14,7 +15,7 @@ export type SyncStatus = 'idle' | 'connecting' | 'live' | 'http' | 'offline' | '
 
 interface RecoveryOptions {
   current: () => boolean
-  verify: () => Promise<boolean>
+  verify: () => Promise<boolean | 'unavailable'>
   read: (signal: AbortSignal) => Promise<boolean>
   hasSnapshot: () => boolean
   accept: (snapshot: GameSnapshot, initial: boolean) => boolean
@@ -30,6 +31,7 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
   // HTTP verification timed out. One socket may open so the server can
   // authenticate the cookie before it sends a snapshot. Timeout is not approval.
   let handshakeAuth = false
+  let unopenedHandshakes = 0
   let live = false
   let state: SyncStatus = 'connecting'
   let confirmationGeneration = 0
@@ -93,15 +95,30 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
     }, 0)
   }
 
-  function lostSocket(code: number) {
+  function deny(code: number) {
+    stop()
+    publish('blocked', false)
+    options.denied(code)
+  }
+
+  function lostSocket(code: number, opened = true) {
     const invalidate = live || state === 'connecting'
     disconnect()
     if (code === 4401 || code === 4403 || code === 4404) {
-      stop()
-      publish('blocked', false)
-      options.denied(code)
+      deny(code)
       return
     }
+    if (!opened) {
+      // The HTTP upgrade was refused or died before the socket opened.
+      // Recheck the account. Do not treat this as an ordinary network drop.
+      unopenedHandshakes += 1
+      needsVerification = true
+      handshakeAuth = false
+      if (invalidate || state !== 'http') publish('offline', false)
+      scheduleRetry()
+      return
+    }
+    unopenedHandshakes = 0
     if (invalidate) confirmationGeneration++
     if (invalidate || state !== 'http') publish('offline', false)
     scheduleRetry()
@@ -110,7 +127,7 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
   function expectActivity() {
     window.clearTimeout(watchdog)
     watchdog = window.setTimeout(() => {
-      if (active()) lostSocket(1006)
+      if (active()) lostSocket(1006, live)
     }, SOCKET_DEADLINE)
   }
 
@@ -118,10 +135,11 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
     // A timed-out HTTP check may open one socket. The server still authenticates
     // that handshake and must not send a snapshot until it does. An explicit
     // rejection never reaches this branch.
-    const handshake = handshakeAuth
+    const handshake = handshakeAuth && unopenedHandshakes < MAX_UNOPENED_HANDSHAKES
     if (
       !active() ||
       (needsVerification && !handshake) ||
+      unopenedHandshakes >= MAX_UNOPENED_HANDSHAKES ||
       closeSocket ||
       retryTimer !== undefined ||
       !options.hasSnapshot()
@@ -139,21 +157,22 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
           // The snapshot arrived only after the server accepted the cookie.
           needsVerification = false
           handshakeAuth = false
+          unopenedHandshakes = 0
           live = true
           failures = 0
           publish('live', true)
           expectActivity()
         },
-        (code) => {
+        (code, opened) => {
           if (!owned() || stopped) return
           if (!active()) {
             closeSocket = undefined
             live = false
-            if (code === 4401 || code === 4403 || code === 4404) lostSocket(code)
+            if (code === 4401 || code === 4403 || code === 4404 || !opened) lostSocket(code, opened)
             else scheduleRevive()
             return
           }
-          lostSocket(code)
+          lostSocket(code, opened)
         },
         () => {
           if (live && owned()) expectActivity()
@@ -162,7 +181,7 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
       closeSocket = close
       expectActivity()
     } catch {
-      lostSocket(1006)
+      lostSocket(1006, false)
     }
   }
 
@@ -195,18 +214,19 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
     const generation = activityGeneration
     try {
       if (needsVerification) {
-        // A session check that never settles must not pin the socket shut.
-        // An explicit rejection still waits for the next retry.
+        // Timeout is not approval. A false result is a rejected account.
+        // "unavailable" is a transport problem and must not expire the session.
         let timer: number | undefined
         const outcome = await Promise.race([
           options.verify().then(
             (ok) => {
               window.clearTimeout(timer)
-              return ok ? 'ok' : 'no'
+              if (ok === 'unavailable') return 'unavailable' as const
+              return ok ? ('ok' as const) : ('no' as const)
             },
             () => {
               window.clearTimeout(timer)
-              return 'no' as const
+              return 'unavailable' as const
             },
           ),
           new Promise<'timeout'>((resolve) => {
@@ -215,6 +235,11 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
         ])
         if (!active() || generation !== activityGeneration) return
         if (outcome === 'no') {
+          // HTTP proved the account is gone. Stop private access and sockets.
+          deny(4401)
+          return
+        }
+        if (outcome === 'unavailable') {
           handshakeAuth = false
           scheduleRetry()
           return
@@ -222,7 +247,17 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
         if (outcome === 'ok') {
           needsVerification = false
           handshakeAuth = false
-        } else handshakeAuth = true
+          if (unopenedHandshakes >= MAX_UNOPENED_HANDSHAKES) {
+            const reading = refresh()
+            await reading
+            return
+          }
+        } else if (unopenedHandshakes < MAX_UNOPENED_HANDSHAKES) handshakeAuth = true
+        else {
+          handshakeAuth = false
+          scheduleRetry()
+          return
+        }
       }
       const reading = refresh()
       connect()
@@ -278,6 +313,7 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
   function stop() {
     stopped = true
     handshakeAuth = false
+    unopenedHandshakes = 0
     window.clearTimeout(reviveTimer)
     reviveTimer = undefined
     cancelWork()

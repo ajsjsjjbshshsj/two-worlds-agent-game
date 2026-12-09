@@ -6,12 +6,18 @@ export function connectSaveSocket(
   id: string,
   current: () => boolean,
   onSnapshot: (snapshot: GameSnapshot) => void,
-  onClose: (code: number) => void,
+  onClose: (code: number, opened: boolean) => void,
   onPong: () => void,
 ) {
   const url = new URL(`${apiBaseUrl()}/api/ws/saves/${identifier(id)}`, window.location.href)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   const socket = new WebSocket(url)
+  // A handshake rejected before accept never fires open. Chromium then reports
+  // 1006, which is not the same as a live socket dropping later.
+  let opened = socket.readyState === WebSocket.OPEN
+  socket.addEventListener('open', () => {
+    opened = true
+  })
   socket.onmessage = ({ data }) => {
     if (!current() || typeof data !== 'string') return
     try {
@@ -37,7 +43,7 @@ export function connectSaveSocket(
     socket.onclose = null
     // The owner decides whether this socket is still current. Skipping the
     // callback here kept a closed socket registered and blocked the next one.
-    onClose(code)
+    onClose(code, opened)
   }
   return () => {
     socket.onmessage = null

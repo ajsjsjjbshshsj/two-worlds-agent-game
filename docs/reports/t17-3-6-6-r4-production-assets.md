@@ -192,3 +192,15 @@ PR #85 尚未合并。下面这些不能因为 CI 全绿而勾成完成：版权
 提交 `a8e8b75` 的 [Actions 48298495538](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48298495538) 是 14/15，不是通过。前端单测、TypeScript、生产构建、全量 pytest、Ruff、uv lock、WebSocket loopback、MongoDB 仓储、MongoDB 双浏览器、Windows Local Demo、HTTPS/WSS 都成功。SQLite 作业里，`starline_survey_browser --3d` 打印了三次连续恢复通过；随后的 `--lost-install-response` 在同一次恢复等待超时。诊断是 `me: 200`，页面可见且在线，套接字仍是 `[3, 3, 3, 3]`，关闭码 `[1005, 1005, 1005, 4408]`。这一步没有新的 WebSocket。
 
 记录上述结果的文档提交 `fa87d38` 对应 [Actions 48301130646](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48301130646)，15 项全部成功。其中 SQLite 双浏览器包含三次连续恢复、丢安装响应、候选构建审计和 Service Worker 缓存检查。MongoDB 双浏览器也成功。这次 15/15 不能回溯成 `0c9a5f4` 或 cancelled 的 `48102296594`。
+
+## 19. R4.1-R5 · 真实浏览器握手
+
+认证失败仍然发生在 `websocket.accept()` 之前。ASGI 拒绝 HTTP 升级，真实 Chromium 的 `CloseEvent.code` 是 **1006**，不是 4401。Python 测试客户端仍能看到 4401，因为那是协议关闭码，浏览器不会把它暴露成握手失败的 CloseEvent。不可信 Origin 同样不 `accept`，Chromium 也是 1006。正确 Cookie 会打开连接并收到存档快照；客户端主动关闭时本次观察到的代码是 1005。伪造、过期、撤销的 Cookie 都没有收到任何消息。
+
+前端不把所有 1006 当成网络故障：
+
+- 套接字曾经 `OPEN` 再出现 1006：普通断线，按原退避重连。
+- 从未 `OPEN` 的 1006：先做 HTTP 身份核对。401 停止私人访问，不再建连。传输失败只退避，不注销。核对超过 4 秒时，握手回退最多两次。
+- 4401、4403、4404 仍然直接停止。
+
+真实 Chromium 验收是 `python -m tests.websocket_handshake_browser`。本机结果：有效快照一次，伪造/过期/撤销/错误 Origin 的关闭码都是 1006 且消息为空，页面内连续三次断网恢复没有提交游戏命令，401 后出现“会话已失效”，挂起的 `/api/me` 新增套接字不超过两条。四张候选图仍是 `production_candidate`，`approved` 仍是 0。这一节写入时，包含本测试的提交自己的 GitHub Actions 还没有结果。

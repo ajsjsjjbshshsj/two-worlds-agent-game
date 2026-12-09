@@ -17,13 +17,15 @@ class SaveSocket {
   onmessage: ((event: MessageEvent) => void) | null = null
   onclose: ((event: CloseEvent) => void) | null = null
   send = vi.fn()
+  addEventListener = vi.fn()
   close = vi.fn(() => {
     if (this.readyState === SaveSocket.CLOSED) return
     this.readyState = SaveSocket.CLOSED
   })
+  static openOnConstruct = true
   constructor(readonly url: URL) {
     SaveSocket.instances.push(this)
-    this.readyState = SaveSocket.OPEN
+    this.readyState = SaveSocket.openOnConstruct ? SaveSocket.OPEN : SaveSocket.CONNECTING
   }
   snapshot(save: unknown) {
     this.onmessage?.(
@@ -38,8 +40,10 @@ class SaveSocket {
   }
 }
 afterEach(() => {
+  SaveSocket.openOnConstruct = true
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 it.each(['POST', 'DELETE'] as const)('offline %s never reaches fetch', async (method) => {
@@ -319,6 +323,84 @@ it('a closed socket can be replaced and its late snapshot is ignored', async () 
   expect(accepted).toEqual(['save_one', 'save_one'])
   recovery.stop()
   vi.useRealTimers()
+})
+
+it('an unopened handshake plus HTTP 401 stops without another socket', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(Math, 'random').mockReturnValue(0)
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  SaveSocket.openOnConstruct = false
+  SaveSocket.instances = []
+  vi.stubGlobal('WebSocket', SaveSocket)
+  const denied: number[] = []
+  const recovery = createSaveRecovery('save_one', {
+    current: () => true,
+    hasSnapshot: () => true,
+    read: vi.fn().mockResolvedValue(true),
+    verify: vi.fn().mockResolvedValue(false),
+    status: vi.fn(),
+    accept: () => true,
+    denied: (code) => denied.push(code),
+  })
+  await recovery.open()
+  expect(SaveSocket.instances).toHaveLength(1)
+  SaveSocket.instances[0]!.end(1006)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(denied).toEqual([4401])
+  expect(SaveSocket.instances).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(30000)
+  expect(SaveSocket.instances).toHaveLength(1)
+  recovery.stop()
+})
+
+it('an unopened handshake during a transport failure does not expire the session', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(Math, 'random').mockReturnValue(0)
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  SaveSocket.openOnConstruct = false
+  SaveSocket.instances = []
+  vi.stubGlobal('WebSocket', SaveSocket)
+  const denied: number[] = []
+  const recovery = createSaveRecovery('save_one', {
+    current: () => true,
+    hasSnapshot: () => true,
+    read: vi.fn().mockResolvedValue(true),
+    verify: vi.fn().mockResolvedValue('unavailable'),
+    status: vi.fn(),
+    accept: () => true,
+    denied: (code) => denied.push(code),
+  })
+  await recovery.open()
+  SaveSocket.instances[0]!.end(1006)
+  await vi.advanceTimersByTimeAsync(30000)
+  expect(denied).toEqual([])
+  expect(SaveSocket.instances).toHaveLength(1)
+  recovery.stop()
+})
+
+it('a hung session check opens at most two sockets that never complete the handshake', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(Math, 'random').mockReturnValue(0)
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  SaveSocket.openOnConstruct = false
+  SaveSocket.instances = []
+  vi.stubGlobal('WebSocket', SaveSocket)
+  const recovery = createSaveRecovery('save_one', {
+    current: () => true,
+    hasSnapshot: () => true,
+    read: vi.fn().mockResolvedValue(true),
+    verify: () => new Promise<boolean>(() => {}),
+    status: vi.fn(),
+    accept: () => true,
+    denied: vi.fn(),
+  })
+  await recovery.open()
+  SaveSocket.instances[0]!.end(1006)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(SaveSocket.instances.length).toBeLessThanOrEqual(2)
+  await vi.advanceTimersByTimeAsync(30000)
+  expect(SaveSocket.instances.length).toBeLessThanOrEqual(2)
+  recovery.stop()
 })
 
 it('a hidden document does not open a socket when the network returns', async () => {
