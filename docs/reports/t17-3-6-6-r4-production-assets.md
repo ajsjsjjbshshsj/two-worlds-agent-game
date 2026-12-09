@@ -203,4 +203,6 @@ PR #85 尚未合并。下面这些不能因为 CI 全绿而勾成完成：版权
 - 从未 `OPEN` 的 1006：先做 HTTP 身份核对。401 停止私人访问，不再建连。传输失败只退避，不注销。核对超过 4 秒时，握手回退最多两次。
 - 4401、4403、4404 仍然直接停止。
 
-真实 Chromium 验收是 `python -m tests.websocket_handshake_browser`。本机结果：有效快照一次，伪造/过期/撤销/错误 Origin 的关闭码都是 1006 且消息为空，页面内连续三次断网恢复没有提交游戏命令，401 后出现“会话已失效”，挂起的 `/api/me` 新增套接字不超过两条。四张候选图仍是 `production_candidate`，`approved` 仍是 0。这一节写入时，包含本测试的提交自己的 GitHub Actions 还没有结果。
+真实 Chromium 验收是 `python -m tests.websocket_handshake_browser`。本机和 [Actions 48323683522](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48323683522) 都看到：有效 Cookie 打开连接并收到快照，客户端主动关闭码是 1005；伪造、过期、撤销 Cookie 和错误 Origin 的 `CloseEvent.code` 都是 1006，消息为空。页面内三次断网恢复没有提交游戏命令。401 后出现“会话已失效”。挂起的 `/api/me` 新增套接字不超过两条。
+
+该 Actions 不是 15/15。握手测试通过后，`starline_survey_browser --3d` 仍在恢复等待超时。诊断是 `me: 200`，套接字 `[3, 3, 3, 3]`，关闭码 `[1005, 1005, 1005, 4408]`。四张候选图仍是 `production_candidate`，`approved` 仍是 0。
