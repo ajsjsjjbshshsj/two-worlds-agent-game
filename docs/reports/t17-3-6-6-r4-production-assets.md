@@ -190,3 +190,5 @@ PR #85 尚未合并。下面这些不能因为 CI 全绿而勾成完成：版权
 默认生产构建审计通过，包内没有四张未签核 PNG。`VITE_SCENE_CANDIDATES=1` 的候选构建审计通过，Service Worker 不预缓存这些 PNG。台账仍是 73 行，四张仍是 `production_candidate`，`approved` 仍是 0。
 
 提交 `a8e8b75` 的 [Actions 48298495538](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48298495538) 是 14/15，不是通过。前端单测、TypeScript、生产构建、全量 pytest、Ruff、uv lock、WebSocket loopback、MongoDB 仓储、MongoDB 双浏览器、Windows Local Demo、HTTPS/WSS 都成功。SQLite 作业里，`starline_survey_browser --3d` 打印了三次连续恢复通过；随后的 `--lost-install-response` 在同一次恢复等待超时。诊断是 `me: 200`，页面可见且在线，套接字仍是 `[3, 3, 3, 3]`，关闭码 `[1005, 1005, 1005, 4408]`。这一步没有新的 WebSocket。
+
+记录上述结果的文档提交 `fa87d38` 对应 [Actions 48301130646](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48301130646)，15 项全部成功。其中 SQLite 双浏览器包含三次连续恢复、丢安装响应、候选构建审计和 Service Worker 缓存检查。MongoDB 双浏览器也成功。这次 15/15 不能回溯成 `0c9a5f4` 或 cancelled 的 `48102296594`。
