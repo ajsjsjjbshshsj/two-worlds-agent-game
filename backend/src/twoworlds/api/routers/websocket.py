@@ -35,6 +35,8 @@ async def save_socket(websocket: WebSocket, save_id: str):
         return frame
 
     try:
+        # Authenticate the cookie before accept. A rejected handshake closes
+        # with 4401 or 4403 and never sends a save snapshot.
         token = session_token(websocket)
         account_id = (
             await run_in_threadpool(state.identity_service.authenticate, token)

@@ -169,3 +169,22 @@ Actions [48065938802](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/ac
 PR #83 已合并至 `32510b8`。PR #85 的代码验收头是 `0c9a5f4`。该提交的 [Actions 48076571208](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48076571208) 为 15/15。SQLite 专项里的星轨 3D 测试包含同一会话的三次连续断网恢复，并且通过。MongoDB 双浏览器测试通过。默认生产包不包含四张候选 PNG。候选构建审计通过。PWA 不预缓存这些 PNG。四张底图仍是 `production_candidate`，`approved` 仍是 0。
 
 PR #85 尚未合并。下面这些不能因为 CI 全绿而勾成完成：版权签核、Blender v003、正式剧情视频、正式音乐和音效、iPhone 与 Android 真机、GPU timer、四档持续帧时，以及 p95 严格目标。R4.2、R4.3、R4.4 仍是独立任务。T17.3.6.6 整体仍未完成。
+
+## 18. R4.1-R4 · 核对超时后的握手鉴权
+
+`5f06eb5` 的 [Actions 48102296594](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48102296594) 是 cancelled，不是通过。SQLite 作业停在素材指纹检查，三次恢复没有执行。`0c9a5f4` 的 15/15 也不能代替这之后的提交。
+
+先前的 4 秒超时没有清除 `needsVerification`，`connect()` 仍拒绝建立 WebSocket。测试只看到 HTTP `read()`，不能证明套接字恢复。
+
+现在的契约是：
+
+- `verify()` 返回 false：会话被明确拒绝，不打开套接字，按原间隔再核对。
+- `verify()` 超过 4 秒：这不是通过，也不是拒绝。只允许打开一条 WebSocket。服务端在 `accept` 和发送快照之前用 Cookie 鉴权。未认证连接以 4401 或 4403 关闭，不发送快照。
+- 只有收到服务端初始快照，才把这次握手视为鉴权成功并清除 `needsVerification`。
+- 4401、4403、4404 停止恢复，不再连接。
+- `stop()` 之后不再连接。隐藏页面在网络恢复时不连接。
+- 旧套接字的迟到快照不能写入新连接。
+
+`save_socket()` 先 `authenticate`，再读取存档，然后才 `accept` 并发送快照。单测用模拟套接字检查：超时后出现新的 `WebSocket`、快照写入、拒绝码不写入快照、明确失败不建连、关闭后可换新连接、`stop()` 和隐藏页面不再连接。本机 Chrome 的 `python -m tests.starline_survey_browser --3d` 再次打印三次连续恢复通过，且没有额外发布命令。
+
+默认生产构建审计通过，包内没有四张未签核 PNG。`VITE_SCENE_CANDIDATES=1` 的候选构建审计通过，Service Worker 不预缓存这些 PNG。台账仍是 73 行，四张仍是 `production_candidate`，`approved` 仍是 0。本段写入时，这一修复提交自己的 GitHub Actions 还没有结果。

@@ -27,6 +27,9 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
   let paused = true
   let pageHidden = false
   let needsVerification = false
+  // HTTP verification timed out. One socket may open so the server can
+  // authenticate the cookie before it sends a snapshot. Timeout is not approval.
+  let handshakeAuth = false
   let live = false
   let state: SyncStatus = 'connecting'
   let confirmationGeneration = 0
@@ -112,14 +115,19 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
   }
 
   function connect() {
+    // A timed-out HTTP check may open one socket. The server still authenticates
+    // that handshake and must not send a snapshot until it does. An explicit
+    // rejection never reaches this branch.
+    const handshake = handshakeAuth
     if (
       !active() ||
-      needsVerification ||
+      (needsVerification && !handshake) ||
       closeSocket ||
       retryTimer !== undefined ||
       !options.hasSnapshot()
     )
       return
+    if (handshake) handshakeAuth = false
     let close: () => void
     const owned = () => closeSocket === close
     try {
@@ -128,6 +136,9 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
         () => active() && owned(),
         (next) => {
           if (!owned() || !active() || !options.accept(next, !live)) return
+          // The snapshot arrived only after the server accepted the cookie.
+          needsVerification = false
+          handshakeAuth = false
           live = true
           failures = 0
           publish('live', true)
@@ -204,10 +215,14 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
         ])
         if (!active() || generation !== activityGeneration) return
         if (outcome === 'no') {
+          handshakeAuth = false
           scheduleRetry()
           return
         }
-        if (outcome === 'ok') needsVerification = false
+        if (outcome === 'ok') {
+          needsVerification = false
+          handshakeAuth = false
+        } else handshakeAuth = true
       }
       const reading = refresh()
       connect()
@@ -224,6 +239,7 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
   function suspend() {
     paused = true
     needsVerification = true // Online is a hint; every gap must recheck the session.
+    handshakeAuth = false
     cancelWork()
     publish(document.hidden || pageHidden ? 'paused' : 'offline', false)
     window.clearTimeout(reviveTimer)
@@ -261,6 +277,7 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
 
   function stop() {
     stopped = true
+    handshakeAuth = false
     window.clearTimeout(reviveTimer)
     reviveTimer = undefined
     cancelWork()
