@@ -16,6 +16,7 @@ class TestSocket {
   onmessage: ((event: MessageEvent) => void) | null = null
   onclose: ((event: CloseEvent) => void) | null = null
   send = vi.fn()
+  addEventListener = vi.fn()
   close = vi.fn()
   constructor(readonly url: URL) {
     TestSocket.instances.push(this)

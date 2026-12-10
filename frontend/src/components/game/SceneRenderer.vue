@@ -10,7 +10,7 @@ import {
 } from '../../services/causal-performance'
 import { animatePerformance } from '../../services/performance-animation'
 import LighthouseScene from './LighthouseScene.vue'
-import { scenePlate } from './scene-plates'
+import { loadScenePlate, type ScenePlate } from './scene-plates'
 import StarlineScene from './StarlineScene.vue'
 import { deviceLabel } from './device-labels'
 import { choiceLabel, fieldLabel } from './game-labels'
@@ -70,7 +70,12 @@ onBeforeUnmount(() => {
   window.removeEventListener('pagehide', pageHidden)
 })
 const images = ref<{ id: string; url: string; alt: string; layer: string | null }[]>([]),
-  failed = ref(false)
+  failed = ref(false),
+  backgroundFailed = ref(false),
+  sessionRejected = ref(false),
+  plate = ref<ScenePlate | null>(null),
+  plateFailed = ref(false),
+  plateTicket = ref(0)
 let generation = 0,
   controller: AbortController | null = null,
   disposals: (() => void)[] = []
@@ -80,6 +85,7 @@ function clear() {
   disposals.forEach((f) => f())
   disposals = []
   images.value = []
+  backgroundFailed.value = false
 }
 watch(
   () => [props.snapshot, props.sessionGeneration],
@@ -119,9 +125,12 @@ watch(
       } catch (cause) {
         if (current !== generation) return
         if (cause instanceof ApiError && cause.status === 401) {
+          sessionRejected.value = true
           emit('sessionExpired', sessionGeneration)
           return
         }
+        if (background?.kind === 'image' && asset.asset_id === background.asset_id)
+          backgroundFailed.value = true
         failed.value = true
       }
     }
@@ -130,18 +139,70 @@ watch(
 )
 function imageFailed(id: string) {
   failed.value = true
+  if (props.snapshot.presentation.background?.asset_id === id) backgroundFailed.value = true
   images.value = images.value.filter((image) => image.id !== id)
 }
-onBeforeUnmount(clear)
+function candidateFailed(event: Event) {
+  const img = (event.currentTarget ?? event.target) as HTMLImageElement | null
+  if (img?.dataset.ticket !== String(plateTicket.value)) return
+  plateFailed.value = true
+  plate.value = null
+}
+watch(
+  () => props.sessionGeneration,
+  () => {
+    sessionRejected.value = false
+  },
+)
+watch(
+  () =>
+    [
+      props.sessionGeneration,
+      props.snapshot.id,
+      props.snapshot.script_id,
+      props.snapshot.script_version,
+      props.snapshot.role,
+      props.snapshot.scene_id,
+      props.snapshot.presentation.background?.kind === 'image',
+      images.value.some((image) => image.layer === null),
+      backgroundFailed.value,
+      sessionRejected.value,
+    ] as const,
+  async ([
+    session,
+    ,
+    scriptId,
+    version,
+    role,
+    sceneId,
+    expectsBackground,
+    ready,
+    broken,
+    rejected,
+  ]) => {
+    const ticket = ++plateTicket.value
+    if (session === undefined || rejected || ready || (expectsBackground && !broken)) {
+      plate.value = null
+      plateFailed.value = false
+      return
+    }
+    const next = await loadScenePlate(scriptId, version, role, sceneId)
+    if (ticket !== plateTicket.value) return
+    plateFailed.value = false
+    if (plate.value?.src === next?.src) return
+    plate.value = next
+  },
+  { immediate: true },
+)
+const candidate = computed(() => (plateFailed.value ? null : plate.value))
+onBeforeUnmount(() => {
+  plateTicket.value += 1
+  clear()
+})
 // Rendering receives effects, not partner devices, prose, conditions or puzzle rules.
 const visual = computed(() =>
   Object.fromEntries((props.snapshot.presentation.visual_state ?? []).map((v) => [v.id, v.value])),
 )
-const candidate = computed(() => {
-  if (props.sessionGeneration === undefined) return null
-  if (images.value.some((image) => image.layer === null)) return null
-  return scenePlate(props.snapshot.script_id, props.snapshot.role)
-})
 </script>
 <template>
   <section
@@ -151,6 +212,9 @@ const candidate = computed(() => {
   >
     <p v-if="demo" class="scene-caption">
       原创 SVG/CSS 原型 · 非正式美术 · {{ sceneLabel(snapshot.script_id, snapshot.scene_id) }}
+    </p>
+    <p v-if="candidate" class="scene-caption" data-review="production_candidate">
+      内部候选美术 · 尚未签核，不能用于正式发行。
     </p>
     <div class="scene-stage" :data-stage="`${snapshot.script_id}-${snapshot.scene_id}`">
       <img
@@ -163,10 +227,13 @@ const candidate = computed(() => {
       />
       <img
         v-if="candidate"
+        :key="candidate.key"
         class="scene-candidate"
         :src="candidate.src"
         :alt="candidate.alt"
+        :data-ticket="plateTicket"
         data-review="production_candidate"
+        @error="candidateFailed"
       />
       <svg
         ref="svg"

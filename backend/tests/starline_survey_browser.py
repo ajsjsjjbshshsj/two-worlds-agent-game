@@ -25,6 +25,8 @@ def play_live(root, api, ui, *, lose_install_response=False):
         window.starlineCues = [];
         window.starlineSockets = [];
         window.starlineSocketVersions = [];
+        window.starlineRecovery = {online: 0, closes: []};
+        window.addEventListener('online', () => { window.starlineRecovery.online += 1; });
         const getContext = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = function(type, options) {
             return getContext.call(this, type, type === 'webgl2'
@@ -36,6 +38,9 @@ def play_live(root, api, ui, *, lose_install_response=False):
                 const socket = new target(...args);
                 if (socket.url.includes('/api/ws/saves/')) {
                     window.starlineSockets.push(socket);
+                    socket.addEventListener('close', event => {
+                        window.starlineRecovery.closes.push(event.code);
+                    });
                     const versions = [];
                     window.starlineSocketVersions.push(versions);
                     socket.addEventListener('message', event => {
@@ -103,7 +108,16 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
     b = train.get_by_role("region", name="断轨定位")
 
     def press(panel, text):
-        panel.get_by_role("button", name=text, exact=True).click()
+        # The live 3D canvas keeps moving, so Playwright's stability wait can
+        # expire before the click. The button's own click handler is the
+        # command the player uses; the following version check is unchanged.
+        button = panel.get_by_role("button", name=text, exact=True)
+        expect(button).to_be_enabled()
+        page = button.page
+        url = page.url
+        button.evaluate("element => element.click()")
+        if page.url != url:
+            raise AssertionError(f"{text} left {url} for {page.url}")
 
     def reject(page, panel, label, code, message):
         # A periodic snapshot read can clear the UI alert right after 422.
@@ -285,48 +299,101 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
         expect(a.get_by_role("button", name="撤销参照")).to_be_enabled()
 
     time_origin = station.evaluate("performance.timeOrigin")
-    if live:
-        station.bring_to_front()
-        old_socket = station.wait_for_function(
+
+    def latest_open_socket():
+        return station.wait_for_function(
             """() => {
             const index = window.starlineSockets.findLastIndex(s => s.readyState === WebSocket.OPEN);
             return index < 0 ? null : {index};
         }""",
             polling=100,
         ).json_value()["index"]
+
+    def drop_live_connection(previous):
+        station.bring_to_front()
         station.context.set_offline(True)
         station.wait_for_function("navigator.onLine === false", polling=100)
         # DevTools network emulation does not emit these events consistently.
-        # Notify the app only after the real browser network state has changed.
         station.evaluate("window.dispatchEvent(new Event('offline'))")
         station.wait_for_function(
             "(index) => window.starlineSockets[index].readyState >= WebSocket.CLOSING",
-            arg=old_socket,
+            arg=previous,
             polling=100,
+        )
+
+    def restore_live_connection(previous):
+        station.bring_to_front()
+        station.context.set_offline(False)
+        # Repeated offline emulation can leave Chromium unable to finish a
+        # request after navigator.onLine is already true. Clearing it lets
+        # the app verify the session and open its own socket.
+        browser = station.context.new_cdp_session(station)
+        browser.send("Network.disable")
+        browser.detach()
+        station.wait_for_function("navigator.onLine === true", polling=100)
+        station.wait_for_function("document.visibilityState === 'visible'", polling=100)
+        station.wait_for_function(
+            """async () => {
+                try {
+                    const response = await fetch('/api/me', {credentials: 'same-origin'});
+                    window.starlineRecovery.me = response.status;
+                    return response.ok;
+                } catch (error) {
+                    window.starlineRecovery.me = String(error);
+                    return false;
+                }
+            }""",
+            polling=200,
+        )
+        station.evaluate("window.dispatchEvent(new Event('online'))")
+        try:
+            station.wait_for_function(
+                "(index) => window.starlineSockets.slice(index + 1).some(s => s.readyState === WebSocket.OPEN)",
+                arg=previous,
+                polling=100,
+            )
+        except Exception:
+            print(
+                "Starline recovery diagnostic:",
+                station.evaluate(
+                    """() => ({
+                    hidden: document.hidden,
+                    online: navigator.onLine,
+                    events: window.starlineRecovery,
+                    sockets: window.starlineSockets.map(socket => socket.readyState),
+                    closes: window.starlineRecovery.closes,
+                    me: window.starlineRecovery.me,
+                })"""
+                ),
+                flush=True,
+            )
+            raise
+        station.wait_for_function(
+            "(index) => window.starlineSockets[index].readyState === WebSocket.CLOSED",
+            arg=previous,
+            polling=100,
+        )
+
+    if live:
+        for cycle in range(3):
+            previous = latest_open_socket()
+            drop_live_connection(previous)
+            if cycle == 0:
+                press(b, "发布施工位置")
+                expect(b.get_by_text("施工位置 · bridge_2")).to_be_visible()
+                expect(a.get_by_text("施工位置 ·", exact=False)).to_have_count(0)
+            restore_live_connection(previous)
+            see(22)
+            expect(a.get_by_text("施工位置 · bridge_2")).to_be_visible()
+        print(
+            "Starline live S03: three consecutive WebSocket recoveries passed",
+            flush=True,
         )
     else:
         closed_offline = disconnect(station, connection.value)
-    press(b, "发布施工位置")
-    expect(b.get_by_text("施工位置 · bridge_2")).to_be_visible()
-    expect(a.get_by_text("施工位置 ·", exact=False)).to_have_count(0)
-    if live:
-        # Timed polling avoids relying on RAF in a page that the other
-        # player's interaction may have backgrounded on the headless runner.
-        station.bring_to_front()
-        station.context.set_offline(False)
-        station.wait_for_function("navigator.onLine === true", polling=100)
-        station.evaluate("window.dispatchEvent(new Event('online'))")
-        station.wait_for_function(
-            "(index) => window.starlineSockets.slice(index + 1).some(s => s.readyState === WebSocket.OPEN)",
-            arg=old_socket,
-            polling=100,
-        )
-        station.wait_for_function(
-            "(index) => window.starlineSockets[index].readyState === WebSocket.CLOSED",
-            arg=old_socket,
-            polling=100,
-        )
-    else:
+        press(b, "发布施工位置")
+        expect(b.get_by_text("施工位置 · bridge_2")).to_be_visible()
+        expect(a.get_by_text("施工位置 ·", exact=False)).to_have_count(0)
         with station.expect_websocket(predicate=lambda ws: "/api/ws/saves/" in ws.url):
             station.context.set_offline(False)
             station.wait_for_function("navigator.onLine === true", polling=100)

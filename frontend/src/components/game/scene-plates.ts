@@ -1,36 +1,30 @@
-import lighthouseA from '../../3d/assets/candidates/lighthouse-a-tower.png?url'
-import lighthouseB from '../../3d/assets/candidates/lighthouse-b-observatory.png?url'
-import starlineA from '../../3d/assets/candidates/starline-a-platform.png?url'
-import starlineB from '../../3d/assets/candidates/starline-b-cab.png?url'
-
 export interface ScenePlate {
   src: string
   alt: string
+  key: string
 }
 
-const plates: Record<string, Record<string, ScenePlate>> = {
-  starline: {
-    a: {
-      src: starlineA,
-      alt: '冷蓝灰废弃站台、暖色站灯、锈蚀铁轨和雨雾。画面不含轨道编号或私人记录。',
-    },
-    b: {
-      src: starlineB,
-      alt: '青灰驾驶室、声呐屏幕、三组指示灯和隧道前窗。画面不含功率读数或灯号含义。',
-    },
-  },
-  lighthouse: {
-    a: {
-      src: lighthouseA,
-      alt: '风雨中的海边灯塔、灯室和海面。画面不含角度、潮刻或回信。',
-    },
-    b: {
-      src: lighthouseB,
-      alt: '海岸观测站、滤光玻璃和远处细光束。画面不含落点名称或私人读数。',
-    },
-  },
+const scenes: Record<string, Record<string, readonly string[]>> = {
+  starline: { '1.2.0': ['survey', 'boarding', 'decision', 'completed'] },
+  lighthouse: { '1.2.0': ['calibration', 'repair', 'decision', 'completed'] },
 }
 
-export function scenePlate(scriptId: string, role: string) {
-  return plates[scriptId]?.[role] ?? null
+export function sceneCandidatesEnabled() {
+  return import.meta.env.VITE_SCENE_CANDIDATES === '1'
+}
+
+export function allowsScenePlate(scriptId: string, version: string, role: string, sceneId: string) {
+  if (role !== 'a' && role !== 'b') return false
+  return scenes[scriptId]?.[version]?.includes(sceneId) ?? false
+}
+
+export async function loadScenePlate(
+  scriptId: string,
+  version: string,
+  role: string,
+  sceneId: string,
+): Promise<ScenePlate | null> {
+  if (!sceneCandidatesEnabled() || !allowsScenePlate(scriptId, version, role, sceneId)) return null
+  const files = await import('./scene-plate-files')
+  return files.plate(scriptId, version, role, sceneId)
 }
