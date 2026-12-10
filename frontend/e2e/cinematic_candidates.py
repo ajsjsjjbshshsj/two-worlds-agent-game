@@ -241,17 +241,39 @@ def exercise(
     elif mode == "leave":
         page.goto(base)
     else:
-        seek = (captions[1]["start"] + captions[1]["end"]) / 2
-        video.evaluate("(v, time) => { v.currentTime = time }", seek)
+        during = frame_sample(page)
+        heap_during = cdp.send("Runtime.getHeapUsage")["usedSize"]
+        seek = (
+            8.1
+            if name == "homecoming"
+            else (captions[1]["start"] + captions[1]["end"]) / 2
+        )
+        # A seeking event updates text before Chromium presents the new frame.
+        # Wait for a frame at the requested timestamp before recording evidence.
+        video.evaluate(
+            """(video, time) => new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('no decoded frame at seek')), 5000);
+            function onFrame(_, {mediaTime}) {
+                if (mediaTime >= time - 0.06) {
+                    clearTimeout(timer);
+                    video.pause();
+                    resolve();
+                } else video.requestVideoFrameCallback(onFrame);
+            }
+            video.currentTime = time;
+            video.requestVideoFrameCallback(onFrame);
+        })""",
+            seek,
+        )
         expect(cutscene.locator("[data-cutscene-caption]")).to_have_text(
             captions[1]["text"]
         )
         if output:
             cutscene.screenshot(path=output, type="jpeg", quality=82)
-        during = frame_sample(page)
-        heap_during = cdp.send("Runtime.getHeapUsage")["usedSize"]
         if role == "a":
-            video.evaluate("v => { v.currentTime = v.duration - 0.15 }")
+            video.evaluate(
+                "v => { v.currentTime = v.duration - 0.15; return v.play() }"
+            )
         else:
             cutscene.get_by_role("button", name="跳过演出").click()
     expect(cutscene).to_have_count(0)

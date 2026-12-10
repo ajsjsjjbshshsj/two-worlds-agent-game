@@ -56,8 +56,8 @@ Windows Chromium 151.0.7922.34。下表截图来自真实游戏路由和原生�
 ### 采样口径
 
 - 首次可操作指标从打开存档计至页面挂载和本次权威基线就绪。首帧从注入连续确认快照计至原生 `requestVideoFrameCallback`。Chrome DevTools Protocol 记录媒体载荷和 JS 堆。每段播放前、播放中、播放后各采集 24 个页面 RAF 间隔。
-- 默认画面八个 A/B 样本的页面就绪为 225.7–280.2 ms，首帧 31.2–49.3 ms，p95 约 16.7–16.8 ms。样本没有解码错误，媒体传输与相应 MP4 文件大小一致，结束或跳过后 `src` 移除、视频停止。三阶段堆采样均保存在原始记录中，短样本无法推断长期内存变化。
-- 星轨同时打开 3D 的短采样使用四个实际画质选项。PC 高 A/B 首帧 475.6/559.2 ms，p95 约 50.0/66.7 ms，播放前已相近。PC 标准 312.2/357.1 ms，约 33.4/50.0 ms。手机标准选项 278.1/327.8 ms，播放中约 16.8/16.7 ms。手机低功耗选项 156.2/142.0 ms，播放中约 16.8/16.8 ms。桌面高档短样本未达到严格帧时目标。该组 Chromium 运行未核实浏览器 WebGL 驱动归属，离线 Blender 的独显环境单独记录。RAF 是页面观测，不直接代表 GPU 计时或 3D 档位 FPS。
+- 默认画面八个 A/B 样本的页面就绪为 267.7–406.1 ms，首帧 29.6–64.3 ms，p95 约 16.7–16.8 ms。另验证一次 H.264 能力不可用时的原生 VP9 解码，首帧 65.7 ms，传输 1,775,141 字节。播放样本的传输载荷与对应文件一致，结束或跳过后 `src` 移除，播放停止。截图等待寻址后实际呈现的帧，再保存同一时刻的字幕。短样本保留三阶段 JS 堆测量，长期内存表现仍待验证。
+- 星轨同时打开 3D 的短采样使用四个实际画质选项。PC 高 A/B 首帧 512.0/654.2 ms，播放中 p95 约 50.1/66.7 ms，播放前已相近。PC 标准 310.3/381.6 ms，约 33.4/50.0 ms。手机标准选项 147.0/145.9 ms，约 16.7/16.8 ms。手机低功耗选项 80.7/99.2 ms，约 16.7/16.7 ms。两档桌面短样本均高于严格帧时目标。该组 Chromium 运行未核实浏览器 WebGL 驱动归属，离线 Blender 的独显环境单独记录。RAF 衡量页面帧间隔，GPU 计时和 3D 档位 FPS 有待独立采集。
 
 [原始 Chromium 样本](t17-3-6-6-r4-2/chromium-samples.json)
 
@@ -65,7 +65,8 @@ Windows Chromium 151.0.7922.34。下表截图来自真实游戏路由和原生�
 
 - `npm run typecheck`、`npm run test:unit`（625 项）和 `npm run format:check` 通过。默认及独立候选 `npm run build` 通过。`tests.performance_asset_audit` 重算 93 项资产摘要，验证 JPEG 证据不进入发布包，默认产物排除候选内容，候选 Worker 排除新视频、海报及字幕。
 - `tests.starline_endings_browser` 与 `tests.lighthouse_cutscene_browser` 在 SQLite 和真实 MongoDB 均验证通过，使用双 Chromium 登录上下文、FastAPI 和真实 WebSocket。星轨验证接轨、直接归站和绕行救援负例，灯塔验证信号锁定、立即引航、等待潮汐负例及私有媒体交叉访问返回 404。
-- 浏览器夹具检查原生播放、字幕拖动、自然结束、手动跳过、资源释放、减少动态、取流和解码失败、断网恢复、不重播、切档切角色与离页。`tests.websocket_handshake_browser` 核对了三次连续恢复及四类无权握手拒绝。
+- 浏览器夹具 17 次原生解码和 6 种生命周期检查通过，覆盖字幕拖动、自然结束、手动跳过、资源释放、减少动态、取流和解码失败、断网、切档切角色与离页。`tests.websocket_handshake_browser` 核对了三次连续恢复及四类无权握手拒绝。默认星轨播放器正常播放和中断恢复、星轨 3D 三次断网重连、Windows 原生 Demo 及真实 Chromium Cache Storage 均完成本机验证。
+- Ruff 的源码与测试范围检查、格式、`uv lock --check --offline` 和 `git diff --check` 通过。Windows 全量 pytest 首轮遇到 Docker 引擎退出和 MongoDB 连接拒绝，Docker 恢复后使用真实 MongoDB 8.0.34 重跑。完整远端回归和隔离 HTTPS/WSS 的结论以 [PR #86 Checks](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/pull/86/checks) 和 PR 验收摘要为准。
 - 阅读顺序建议从 `cinematic-events.ts` 看同一事件如何区分 A/B；随后读 `catalog.ts` 的媒体验证、`CutscenePlayer.vue` 的视频和海报分支，以及 `performance_asset_audit.py` 如何实际检验字节及缓存边界。
 
 本轮等待 PR 审查。Safari、iPhone/Android 真机、可确认 GPU 帧耗时、四档持续性能、人工美术与权利签核继续开放。PR #85 首次 CI 的 WebGL 上下文释放偶发超时继续保留。尚待制作的镜头包括绕行救援、等待潮汐、挑战回信、潮汐复扫及其余章节转场。下一学习环节为 R4.3 的声音候选制作，整体 T17.3.6.6 保持开放。
