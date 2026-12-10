@@ -46,12 +46,26 @@ OBSERVE = """(() => {
 })();"""
 
 
+def verify_candidate_shot(panel, expected):
+    video = panel.locator("video")
+    expect(video).to_have_count(1)
+    video.evaluate(
+        "video => new Promise(resolve => video.requestVideoFrameCallback(resolve))"
+    )
+    assert video.evaluate("v => [v.videoWidth, v.videoHeight]") == [1280, 720]
+    source = urlparse(video.evaluate("v => v.currentSrc")).path.rsplit("/", 1)[-1]
+    assert source in {f"{expected}.mp4", f"{expected}.webm"}, source
+    panel.get_by_role("button", name="跳过演出").click()
+    expect(panel).to_have_count(0)
+
+
 def decorate(pages, both_see, ending, api):
     a, b = pages
     saved = a.url
     save_id = urlparse(saved).path.rsplit("/", 1)[1]
     ending_seen = False
     checked = set()
+    candidates = os.environ.get("VITE_CINEMATIC_CANDIDATES") == "1"
     video_url = "**/lighthouse-study.webm*"
 
     def hold_reads(active):
@@ -107,7 +121,9 @@ def decorate(pages, both_see, ending, api):
             expect(observer.locator("video")).to_have_count(0)
             expect(observer.get_by_role("img")).to_be_visible()
             dismiss(observer)
-            if ending == "guide_now":
+            if candidates:
+                verify_candidate_shot(keeper, "signal_lock")
+            elif ending == "guide_now":
                 a.wait_for_function(
                     "cutsceneCheck.captions.includes('灯塔与观测端已建立联络。') && "
                     "cutsceneCheck.captions.includes('可继续与搭档协作。')",
@@ -185,8 +201,12 @@ def decorate(pages, both_see, ending, api):
                 expect(
                     page.locator('[data-performance="lighthouse-ending"]')
                 ).to_have_count(0)
-                expect(panel.get_by_role("img")).to_be_visible()
-                if role == "a":
+                if candidates and ending == "guide_now":
+                    expect(panel.locator("video")).to_have_count(1)
+                    verify_candidate_shot(panel, "guide_ship")
+                else:
+                    expect(panel.get_by_role("img")).to_be_visible()
+                if role == "a" and not (candidates and ending == "guide_now"):
                     page.evaluate(
                         "cutsceneCheck.lastVideo.dispatchEvent(new Event('ended'))"
                     )

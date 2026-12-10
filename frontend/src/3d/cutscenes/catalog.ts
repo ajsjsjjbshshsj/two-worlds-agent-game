@@ -3,6 +3,8 @@ import clip from '../assets/track-study.webm?url'
 import still from '../assets/track-study-poster.png?url'
 import type { CutsceneDeclaration, CutsceneJob } from './scheduler'
 import { lighthouseCutscenes, lighthouseShot } from './lighthouse'
+import { cinematicEvents, cinematicShot } from './cinematic-events'
+import { cinematicCandidate } from './cinematic-candidates'
 
 const installation = {
   script_id: 'starline',
@@ -15,11 +17,27 @@ export const cutscenes: readonly CutsceneDeclaration[] = [
   { ...installation, role: 'a', cue_id: 'boarding_a_rail_connection' },
   { ...installation, role: 'b', cue_id: 'boarding_b_station_ambience' },
   ...lighthouseCutscenes,
+  ...cinematicEvents.filter(
+    (entry) => entry.cue_id.startsWith('completed_') && cinematicCandidate(cinematicShot(entry)),
+  ),
 ]
+
+interface CutsceneMedia {
+  title: string
+  video: string | null
+  compatVideo?: string
+  still: string
+  altText?: string
+  poster?: GameSnapshot['presentation']['background']
+  audio?: GameSnapshot['presentation']['cues'][number]['assets'][number]
+  audioInStill: boolean
+  text: string
+  captions: { start: number; end: number; text: string }[]
+}
 
 // Assets and their text are read only from the active personal projection.
 // The bundled geometry clip contains no private content.
-export function cutsceneMedia(snapshot: GameSnapshot, job: CutsceneJob) {
+export function cutsceneMedia(snapshot: GameSnapshot, job: CutsceneJob): CutsceneMedia | null {
   if (
     snapshot.id !== job.save_id ||
     snapshot.script_id !== job.script_id ||
@@ -31,6 +49,15 @@ export function cutsceneMedia(snapshot: GameSnapshot, job: CutsceneJob) {
     return null
   const cue = snapshot.presentation.cues.find((entry) => entry.id === job.cue_id)
   if (!cue) return null
+  const candidate = cinematicCandidate(cinematicShot(job))
+  if (candidate) {
+    const audio = cue.assets.find(
+      (asset) =>
+        (asset.kind === 'sfx' || asset.kind === 'narration') &&
+        !snapshot.presentation.operation_sfx?.includes(asset.asset_id),
+    )
+    return { ...candidate, audio, audioInStill: false }
+  }
   const poster =
     cue.assets.find((asset) => asset.kind === 'image') ?? snapshot.presentation.background
   if (job.script_id === 'lighthouse') {
@@ -60,4 +87,4 @@ export function cutsceneMedia(snapshot: GameSnapshot, job: CutsceneJob) {
   }
 }
 
-export type CutsceneMedia = NonNullable<ReturnType<typeof cutsceneMedia>>
+export type { CutsceneMedia }

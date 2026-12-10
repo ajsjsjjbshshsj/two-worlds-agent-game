@@ -254,6 +254,11 @@ jobs:
         run: |
           cd frontend && VITE_SCENE_CANDIDATES=1 npx vite build --outDir dist-candidates
           cd ../backend && uv run --locked python -m tests.performance_asset_audit --bundle candidates --dist ../frontend/dist-candidates
+      - name: Verify the internal cinematic candidate bundle stays out of precache
+        if: matrix.storage == 'sqlite'
+        run: |
+          cd frontend && VITE_SCENE_CANDIDATES=1 VITE_CINEMATIC_CANDIDATES=1 npm run build -- --outDir dist-cinematics
+          cd ../backend && uv run --locked python -m tests.performance_asset_audit --bundle cinematics --dist ../frontend/dist-cinematics
       - name: Inspect real browser Cache Storage with private media requests
         if: matrix.storage == 'sqlite'
         env:
@@ -277,6 +282,14 @@ jobs:
         timeout-minutes: 20
         working-directory: backend
         run: uv run --locked python -m tests.starline_endings_browser --storage "${{ matrix.storage }}"
+      - name: Cinematic candidates in real dual-browser games over ${{ matrix.storage }}
+        timeout-minutes: 12
+        working-directory: backend
+        env:
+          VITE_CINEMATIC_CANDIDATES: '1'
+        run: |
+          uv run --locked python -m tests.starline_endings_browser --storage "${{ matrix.storage }}"
+          uv run --locked python -m tests.lighthouse_cutscene_browser --storage "${{ matrix.storage }}"
       - name: Scene candidate pages over isolated dev servers
         if: matrix.storage == 'sqlite'
         env:
@@ -286,7 +299,7 @@ jobs:
           cd frontend
           node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5217 --strictPort > "$RUNNER_TEMP/vite-release.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/vite-release.pid"
-          VITE_SCENE_CANDIDATES=1 node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5218 --strictPort > "$RUNNER_TEMP/vite-candidates.log" 2>&1 &
+          VITE_SCENE_CANDIDATES=1 VITE_CINEMATIC_CANDIDATES=1 node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5218 --strictPort > "$RUNNER_TEMP/vite-candidates.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/vite-candidates.pid"
           cleanup() {
             kill "$(cat "$RUNNER_TEMP/vite-release.pid")" "$(cat "$RUNNER_TEMP/vite-candidates.pid")" >/dev/null 2>&1 || true
@@ -306,6 +319,7 @@ jobs:
           cd ../backend
           LAYOUT_BASE_URL=http://127.0.0.1:5218 uv run --locked python ../frontend/e2e/scene_candidates.py candidates
           LAYOUT_BASE_URL=http://127.0.0.1:5217 uv run --locked python ../frontend/e2e/scene_candidates.py release
+          LAYOUT_BASE_URL=http://127.0.0.1:5218 CINEMATIC_EVIDENCE="$RUNNER_TEMP/cinematic-candidates" uv run --locked python ../frontend/e2e/cinematic_candidates.py
       - name: Chromium WebSocket authentication handshake
         if: matrix.storage == 'sqlite'
         timeout-minutes: 8
