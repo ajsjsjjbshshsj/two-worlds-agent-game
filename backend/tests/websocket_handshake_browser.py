@@ -6,6 +6,7 @@ Fake WebSocket clients are not a substitute. From backend:
 """
 
 from datetime import datetime, timedelta, timezone
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -14,7 +15,7 @@ from threading import Thread
 from playwright.sync_api import expect, sync_playwright
 
 from tests.contracts.support import Platform
-from tests.identity_support import ORIGIN, unique_email
+from tests.identity_support import unique_email
 from tests.lighthouse_signal_browser import serve
 from tests.restart_support import register
 from twoworlds.domain.persistence import AccountRecord
@@ -35,67 +36,61 @@ def play(root, api, ui):
 
     with httpx.Client(base_url=api, trust_env=False) as http:
         game = Platform(http, lambda: None)
-        actor = register(http, root, unique_email(), "守灯人")
         partner = register(http, root, unique_email(), "伙伴")
-        _, _, pair = game.pair(a=actor, b=partner)
-        save = game.save(actor, pair)
-        revoked_actor = register(http, root, unique_email(), "另一人")
-        http.delete(
-            "/api/sessions/current",
-            headers={"Cookie": f"tw_session={revoked_actor.token}", "Origin": ORIGIN},
-        )
-    ws_url = api.replace("http://", "ws://") + f"/api/ws/saves/{save['id']}"
+        sessions = {}
+        for purpose in ("network", "hung", "expired", "revoked", "origin"):
+            actor = register(http, root, unique_email(), "守灯人")
+            _, _, pair = game.pair(a=actor, b=partner)
+            sessions[purpose] = (actor, game.save(actor, pair)["id"])
     executable = os.environ.get("CHROMIUM_PATH")
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=executable)
         try:
-            valid = handshake(browser, ui, api, ws_url, actor.token)
-            assert valid["opened"] is True
-            assert valid["messages"], "authenticated socket sent no snapshot"
-            payload = json.loads(valid["messages"][0])
-            assert payload["type"] == "snapshot"
-            assert payload["save"]["id"] == save["id"]
-            assert "token" not in valid["messages"][0]
-            print(
-                f"Chromium valid cookie: opened, close {valid['code']}, snapshot received"
+            actor, save_id = sessions["network"]
+            recover_three_times(browser, ui, api, save_id, actor)
+            assert_refused(
+                "forged cookie",
+                handshake(
+                    browser, ui, api, socket_url(api, save_id), "tw_session_" + "Z" * 43
+                ),
             )
-
-            recover_three_times(browser, ui, api, save["id"], actor)
-
-            forged = handshake(browser, ui, api, ws_url, "tw_session_" + "Z" * 43)
-            assert forged["opened"] is False
-            assert forged["messages"] == []
-            assert forged["code"] == 1006
-            print(
-                f"Chromium forged cookie: no snapshot, CloseEvent.code {forged['code']}"
-            )
-
+            actor, save_id = sessions["expired"]
+            assert_authorized(browser, ui, api, save_id, actor)
             expire_session(root, actor.account_id)
-            expired = handshake(browser, ui, api, ws_url, actor.token)
-            assert expired["opened"] is False
-            assert expired["messages"] == []
-            assert expired["code"] == 1006
-            print(
-                f"Chromium expired cookie: no snapshot, CloseEvent.code {expired['code']}"
+            assert_refused(
+                "expired cookie",
+                handshake(browser, ui, api, socket_url(api, save_id), actor.token),
             )
-
-            revoked = handshake(browser, ui, api, ws_url, revoked_actor.token)
-            assert revoked["opened"] is False
-            assert revoked["messages"] == []
-            assert revoked["code"] == 1006
-            print(
-                f"Chromium revoked cookie: no snapshot, CloseEvent.code {revoked['code']}"
+            actor, save_id = sessions["origin"]
+            assert_authorized(browser, ui, api, save_id, actor)
+            assert_refused(
+                "bad origin",
+                foreign_origin(browser, api, socket_url(api, save_id), actor.token),
             )
-
-            foreign = foreign_origin(browser, api, ws_url, actor.token)
-            assert foreign["opened"] is False
-            assert foreign["messages"] == []
-            assert foreign["code"] == 1006
-            print(
-                f"Chromium bad origin: no snapshot, CloseEvent.code {foreign['code']}"
-            )
+            assert_authorized(browser, ui, api, save_id, actor)
+            actor, save_id = sessions["revoked"]
+            revoke_during_recovery(browser, ui, api, save_id, actor)
+            actor, save_id = sessions["hung"]
+            recover_after_hung_verification(browser, ui, api, save_id, actor)
         finally:
             browser.close()
+
+
+def socket_url(api, save_id):
+    return api.replace("http://", "ws://") + f"/api/ws/saves/{save_id}"
+
+
+def assert_refused(label, result):
+    assert result == {"opened": False, "messages": [], "code": 1006}, label
+    print(f"Chromium {label}: no open, no snapshot, close 1006", flush=True)
+
+
+def assert_authorized(browser, ui, api, save_id, actor):
+    result = handshake(browser, ui, api, socket_url(api, save_id), actor.token)
+    assert result["opened"] and result["messages"], "expected a permitted save snapshot"
+    payload = json.loads(result["messages"][0])
+    assert payload["type"] == "snapshot" and payload["save"]["id"] == save_id
+    assert "token" not in result["messages"][0]
 
 
 def handshake(browser, ui, api, ws_url, token):
@@ -122,84 +117,211 @@ def foreign_origin(browser, api, ws_url, token):
     finally:
         context.close()
         server.shutdown()
+        server.server_close()
 
 
-def recover_three_times(browser, ui, api, save_id, actor):
+@contextmanager
+def running_game(browser, ui, api, save_id, actor):
     context = browser.new_context()
     context.add_cookies([session_cookie(api, actor.token)])
     page = context.new_page()
-    commands = []
-    page.on(
-        "request",
-        lambda request: (
-            commands.append(request.url)
-            if request.method == "POST" and request.url.endswith("/commands")
-            else None
-        ),
-    )
+    requests = []
+    page.on("request", lambda request: requests.append((request.method, request.url)))
     page.add_init_script(
         """(() => {
-            window.__saveSockets = [];
+            window.saveConnections = [];
             const Native = WebSocket;
-            window.WebSocket = function(url, protocols) {
-                const socket = new Native(url, protocols);
-                if (String(url).includes('/api/ws/saves/')) window.__saveSockets.push(socket);
-                return socket;
-            };
-            window.WebSocket.prototype = Native.prototype;
-            window.WebSocket.OPEN = Native.OPEN;
-            window.WebSocket.CONNECTING = Native.CONNECTING;
-            window.WebSocket.CLOSING = Native.CLOSING;
-            window.WebSocket.CLOSED = Native.CLOSED;
+            window.WebSocket = new Proxy(Native, {
+                construct(target, args) {
+                    const url = new URL(args[0]);
+                    if (!url.pathname.startsWith('/api/ws/saves/'))
+                        return new target(...args);
+                    // The server rejects upgrade requests with a query string.
+                    if (window.refuseUpgrade) url.searchParams.set('test', 'refuse');
+                    const socket = new target(url, ...args.slice(1));
+                    const entry = {socket, opened: false, snapshots: [], code: null};
+                    window.saveConnections.push(entry);
+                    socket.addEventListener('open', () => entry.opened = true);
+                    socket.addEventListener('close', event => entry.code = event.code);
+                    socket.addEventListener('message', event => {
+                        const message = JSON.parse(event.data);
+                        if (message.type === 'snapshot') entry.snapshots.push(message.save.id);
+                    });
+                    return socket;
+                }
+            });
         })()"""
     )
-    page.goto(f"{ui}/saves/{save_id}")
-    page.wait_for_function(
-        "() => window.__saveSockets.some(socket => socket.readyState === WebSocket.OPEN)",
-        timeout=20000,
-    )
-    for _ in range(3):
-        before = page.evaluate("window.__saveSockets.length")
-        page.context.set_offline(True)
-        page.wait_for_function("navigator.onLine === false")
-        page.evaluate("window.dispatchEvent(new Event('offline'))")
-        page.context.set_offline(False)
-        page.wait_for_function("navigator.onLine === true")
-        page.evaluate("window.dispatchEvent(new Event('online'))")
-        page.wait_for_function(
-            "(before) => window.__saveSockets.slice(before).some(socket => socket.readyState === WebSocket.OPEN)",
-            arg=before,
-            timeout=20000,
+    try:
+        page.goto(f"{ui}/saves/{save_id}")
+        wait_snapshot(page, save_id, 0)
+        yield page, requests
+        assert not any(
+            method == "POST" and url.endswith("/commands") for method, url in requests
         )
-    page.route(
-        "**/api/me",
-        lambda route: route.fulfill(
-            status=401,
-            content_type="application/json",
-            body='{"error":{"code":"UNAUTHENTICATED","message":"no"}}',
-        ),
-    )
-    marked = page.evaluate("window.__saveSockets.length")
-    page.context.set_offline(True)
-    page.evaluate("window.dispatchEvent(new Event('offline'))")
-    page.context.set_offline(False)
-    page.evaluate("window.dispatchEvent(new Event('online'))")
-    page.wait_for_timeout(3000)
-    added = page.evaluate(
-        "(marked) => window.__saveSockets.length - marked", arg=marked
-    )
-    expect(page.get_by_text("会话已失效", exact=False)).to_be_visible()
-    assert added <= 2
-    assert commands == []
+    finally:
+        context.close()
 
-    page.unroute("**/api/me")
-    page.route("**/api/me", lambda route: None)
-    marked = page.evaluate("window.__saveSockets.length")
-    page.wait_for_timeout(6000)
-    hung = page.evaluate("(marked) => window.__saveSockets.length - marked", arg=marked)
-    assert hung <= 2
-    page.evaluate("() => { window.__stopped = true }")
-    context.close()
+
+def wait_snapshot(page, save_id, first):
+    page.wait_for_function(
+        """([id, first]) => window.saveConnections.slice(first).some(
+            e => e.socket.readyState === WebSocket.OPEN && e.snapshots.includes(id))""",
+        arg=[save_id, first],
+        polling=100,
+        timeout=30000,
+    )
+
+
+def network(page, offline):
+    page.context.set_offline(offline)
+    page.wait_for_function(
+        "online => navigator.onLine === online", arg=not offline, polling=100
+    )
+    page.evaluate(
+        "event => window.dispatchEvent(new Event(event))",
+        "offline" if offline else "online",
+    )
+
+
+def recover_three_times(browser, ui, api, save_id, actor):
+    with running_game(browser, ui, api, save_id, actor) as (page, _):
+        for _ in range(3):
+            before = page.evaluate("window.saveConnections.length")
+            network(page, True)
+            network(page, False)
+            wait_snapshot(page, save_id, before)
+        print("Chromium ordinary network recovery: 3 fresh snapshots", flush=True)
+
+
+def rejected_connections(page, first, total):
+    page.wait_for_function(
+        "([first, total]) => saveConnections.slice(first).filter(e => e.code === 1006).length >= total",
+        arg=[first, total],
+        polling=100,
+        timeout=25000,
+    )
+    results = page.evaluate(
+        "first => saveConnections.slice(first).map(({opened, snapshots, code}) => ({opened, snapshots, code}))",
+        first,
+    )
+    assert results == [{"opened": False, "snapshots": [], "code": 1006}] * total, (
+        results
+    )
+
+
+def assert_quiet(page, requests, save_id):
+    def counts():
+        return (
+            page.evaluate("window.saveConnections.length"),
+            sum(
+                method == "GET" and url.endswith(f"/api/saves/{save_id}")
+                for method, url in requests
+            ),
+        )
+
+    prior = counts()
+    # Observe longer than the application's 15 second HTTP polling period.
+    page.wait_for_timeout(16000)
+    assert counts() == prior
+
+
+@contextmanager
+def hold_identity_requests(page):
+    cdp = page.context.new_cdp_session(page)
+    held = []
+    cdp.on("Fetch.requestPaused", lambda event: held.append(event["requestId"]))
+    cdp.send("Fetch.enable", {"patterns": [{"urlPattern": "*/api/me"}]})
+    try:
+        yield held
+    finally:
+        cdp.send("Fetch.disable")
+        cdp.detach()
+
+
+def recover_after_hung_verification(browser, ui, api, save_id, actor):
+    with running_game(browser, ui, api, save_id, actor) as (page, requests):
+        with page.expect_response(
+            lambda res: res.url.endswith("/api/me") and res.status == 200, timeout=55000
+        ):
+            with hold_identity_requests(page) as held:
+                page.evaluate("window.refuseUpgrade = true")
+                first = page.evaluate("saveConnections.length")
+                network(page, True)
+                network(page, False)
+                rejected_connections(page, first, 2)
+                assert held, (
+                    "HTTP identity verification must be pending before fallback"
+                )
+                # Cover another verification deadline and backoff while the request is held.
+                page.wait_for_timeout(6100)
+                rejected_connections(page, first, 2)
+                page.evaluate("window.refuseUpgrade = false")
+        wait_snapshot(page, save_id, first + 2)
+        assert page.evaluate("saveConnections.length") == first + 3
+        print(
+            "Chromium hung /api/me: 2 fallback attempts (1006), then HTTP 200 and 1 fresh snapshot",
+            flush=True,
+        )
+
+        # Close an established socket without a network event. The application
+        # must react to the next pre-open 1006 by requesting real HTTP identity.
+        page.evaluate(
+            "window.refuseUpgrade = true; saveConnections.at(-1).socket.close()"
+        )
+        with page.expect_response(
+            lambda res: res.url.endswith("/api/me") and res.status == 200
+        ):
+            rejected_connections(page, first + 3, 1)
+            page.evaluate("window.refuseUpgrade = false")
+        wait_snapshot(page, save_id, first + 4)
+        print(
+            "Chromium pre-open 1006: real HTTP identity check 200, then fresh snapshot",
+            flush=True,
+        )
+
+        page.get_by_role("link", name="返回书架", exact=False).click()
+        page.wait_for_url("**/library")
+        page.wait_for_function(
+            "saveConnections.every(e => e.socket.readyState === WebSocket.CLOSED)",
+            polling=100,
+        )
+        assert_quiet(page, requests, save_id)
+        print(
+            "Chromium route leave: 0 new connections and 0 save polls in 16 s",
+            flush=True,
+        )
+
+
+def revoke_during_recovery(browser, ui, api, save_id, actor):
+    import httpx
+
+    with running_game(browser, ui, api, save_id, actor) as (page, requests):
+        held = []
+        page.route("**/api/me", lambda route: held.append(route))
+        # Isolate the identity verdict from the parallel save fallback read.
+        page.route(f"**/api/saves/{save_id}", lambda route: route.abort())
+        first = page.evaluate("saveConnections.length")
+        network(page, True)
+        with httpx.Client(base_url=api, trust_env=False) as http:
+            revoked = http.delete("/api/sessions/current", headers=actor.headers)
+            assert revoked.status_code == 204 and not revoked.content
+        network(page, False)
+        rejected_connections(page, first, 1)
+        assert held
+        page.unroute("**/api/me")
+        with page.expect_response(
+            lambda res: res.url.endswith("/api/me") and res.status == 401
+        ):
+            held[0].continue_()
+        expect(page.get_by_text("会话已失效", exact=False)).to_be_visible()
+        expect(page.locator('[data-test="save-entry"]')).to_have_count(0)
+        assert_quiet(page, requests, save_id)
+        rejected_connections(page, first, 1)
+        print(
+            "Chromium revoked authorized cookie: DELETE 204, 1 attempt (1006), HTTP 401, no private save or retry",
+            flush=True,
+        )
 
 
 def probe(page, ws_url):

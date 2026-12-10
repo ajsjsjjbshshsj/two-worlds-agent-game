@@ -206,3 +206,15 @@ PR #85 尚未合并。下面这些不能因为 CI 全绿而勾成完成：版权
 真实 Chromium 验收是 `python -m tests.websocket_handshake_browser`。本机和 [Actions 48323683522](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48323683522) 都看到：有效 Cookie 打开连接并收到快照，客户端主动关闭码是 1005；伪造、过期、撤销 Cookie 和错误 Origin 的 `CloseEvent.code` 都是 1006，消息为空。页面内三次断网恢复没有提交游戏命令。401 后出现“会话已失效”。挂起的 `/api/me` 新增套接字不超过两条。
 
 该 Actions 不是 15/15。握手测试通过后，`starline_survey_browser --3d` 仍在恢复等待超时。诊断是 `me: 200`，套接字 `[3, 3, 3, 3]`，关闭码 `[1005, 1005, 1005, 4408]`。四张候选图仍是 `production_candidate`，`approved` 仍是 0。
+
+## 20. R4.1-R5 · 最终验收补丁
+
+[Actions 48326930767](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48326930767) 对应原提交 `840086c`，15/15。原用例在 401 后挂起核对，只检查连接数上限。该结果允许零次尝试，不能证明回退分支已执行。
+
+各认证场景现在使用独立会话。Chromium 先确认应用已收到该存档快照，再挂起真实 `/api/me`。有效 Cookie 的两次带查询参数握手都由 FastAPI 在升级前拒绝，Chromium 各收到 1006，均无快照。继续等待核对截止时间，连接数仍为 2。恢复 HTTP 200 后，新连接收到合法快照。另一次已打开连接断开后，应用先遇到真实 1006，再由 HTTP 200 核对并重新接收快照。离开游戏到书架后观察 16 秒，新增连接和存档轮询均为 0。
+
+撤销使用原来有权限的 Cookie，真实 `DELETE /api/sessions/current` 返回 204。恢复时 1 次握手收到 1006，核对返回 401，私人存档从页面消失。之后 16 秒内没有新增连接或存档轮询。伪造、过期及错误 Origin 分别得到 1006 且无快照，错误 Origin 用例的 Cookie 在尝试前后均能从允许的 Origin 读取快照。
+
+恢复专用核对保留当前控制器和会话租约，命令仍受恢复状态约束。真实 401 清除身份和私人数据，跨账户或租约变化仍使旧异步结果失效。HTTP 200 重置未打开连接的回退额度，传输退避仍持续到合法快照到达。传输故障保留账号，挂起期间仍只有两次尝试。
+
+本机完整前端 621 项通过。Windows Chromium 把星轨 S03 的三次连续断网恢复完整跑了两遍，两次均恢复到版本 23。历史 SQLite 超时保留在上节，重复通过无法判定时序波动已消除。最新代码的完整后端和双仓库证据以 [PR #85 的 Checks](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/pull/85/checks) 为准。

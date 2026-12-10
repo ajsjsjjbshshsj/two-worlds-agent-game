@@ -153,11 +153,11 @@ export const useIdentityStore = defineStore('identity', () => {
     }
   }
 
-  function verifySession(keepError = false) {
+  function verifySession(keepError = false, { suspendAccess = true } = {}) {
     observe()
     if (verifying?.epoch === verificationEpoch) return verifying.promise
     if (busy.value || observed?.changing) return Promise.resolve()
-    if (sync) suspend()
+    if (sync && suspendAccess) suspend()
     if (!keepError) error.value = null
     const epoch = verificationEpoch
     const current = () => {

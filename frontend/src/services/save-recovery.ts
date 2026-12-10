@@ -247,11 +247,9 @@ export function createSaveRecovery(id: string, options: RecoveryOptions) {
         if (outcome === 'ok') {
           needsVerification = false
           handshakeAuth = false
-          if (unopenedHandshakes >= MAX_UNOPENED_HANDSHAKES) {
-            const reading = refresh()
-            await reading
-            return
-          }
+          // A fresh HTTP confirmation renews the handshake allowance.
+          // Keep transport backoff until an authenticated socket delivers a snapshot.
+          unopenedHandshakes = 0
         } else if (unopenedHandshakes < MAX_UNOPENED_HANDSHAKES) handshakeAuth = true
         else {
           handshakeAuth = false

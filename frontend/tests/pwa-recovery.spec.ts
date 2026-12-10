@@ -397,10 +397,66 @@ it('a hung session check opens at most two sockets that never complete the hands
   await recovery.open()
   SaveSocket.instances[0]!.end(1006)
   await vi.advanceTimersByTimeAsync(5000)
-  expect(SaveSocket.instances.length).toBeLessThanOrEqual(2)
+  expect(SaveSocket.instances).toHaveLength(2)
+  SaveSocket.instances[1]!.end(1006)
   await vi.advanceTimersByTimeAsync(30000)
-  expect(SaveSocket.instances.length).toBeLessThanOrEqual(2)
+  expect(SaveSocket.instances).toHaveLength(2)
   recovery.stop()
+})
+
+it('recovers from two unopened handshakes once HTTP verifies the session again', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(Math, 'random').mockReturnValue(0)
+  const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  SaveSocket.instances = []
+  vi.stubGlobal('WebSocket', SaveSocket)
+  const verification = deferred<boolean>()
+  const verify = vi.fn(() => verification.promise)
+  const read = vi.fn().mockResolvedValue(true)
+  const denied = vi.fn()
+  const accept = vi.fn().mockReturnValue(true)
+  const status = vi.fn()
+  const recovery = createSaveRecovery('save_one', {
+    current: () => true,
+    hasSnapshot: () => true,
+    read,
+    verify,
+    status,
+    accept,
+    denied,
+  })
+  await recovery.open()
+  const first = SaveSocket.instances[0]!
+  first.snapshot(game())
+  SaveSocket.openOnConstruct = false
+  network.mockReturnValue(false)
+  window.dispatchEvent(new Event('offline'))
+  network.mockReturnValue(true)
+  window.dispatchEvent(new Event('online'))
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(SaveSocket.instances).toHaveLength(2)
+  SaveSocket.instances[1]!.end(1006)
+  await vi.advanceTimersByTimeAsync(4500)
+  expect(SaveSocket.instances).toHaveLength(3)
+  SaveSocket.instances[2]!.end(1006)
+  await vi.advanceTimersByTimeAsync(30000)
+  expect(SaveSocket.instances).toHaveLength(3)
+  expect(verify.mock.calls.length).toBeGreaterThan(2)
+  expect(denied).not.toHaveBeenCalled()
+  SaveSocket.openOnConstruct = true
+  verification.resolve(true)
+  await vi.advanceTimersByTimeAsync(16000)
+  expect(SaveSocket.instances).toHaveLength(4)
+  first.snapshot({ ...game(), version: 99 })
+  SaveSocket.instances[3]!.snapshot({ ...game(), version: 2 })
+  expect(accept).toHaveBeenCalledTimes(2)
+  expect(accept).toHaveBeenLastCalledWith(expect.objectContaining({ version: 2 }), true)
+  expect(status).toHaveBeenLastCalledWith('live', true)
+  recovery.stop()
+  const reads = read.mock.calls.length
+  await vi.advanceTimersByTimeAsync(60000)
+  expect(SaveSocket.instances).toHaveLength(4)
+  expect(read).toHaveBeenCalledTimes(reads)
 })
 
 it('a hidden document does not open a socket when the network returns', async () => {

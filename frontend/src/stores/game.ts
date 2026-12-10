@@ -131,7 +131,9 @@ export const useGameStore = defineStore('game', () => {
     recovery = createSaveRecovery(id, {
       current,
       verify: async () => {
-        await identity.verifySession()
+        // Recovery gates commands until confirmation. Keep its lease alive so
+        // the server can still authenticate a bounded fallback handshake.
+        await identity.verifySession(false, { suspendAccess: false })
         if (!identity.authenticated) return false
         // A transport failure is not a revoked account. Recovery must not
         // expire the session or treat it as a 4401 denial.
