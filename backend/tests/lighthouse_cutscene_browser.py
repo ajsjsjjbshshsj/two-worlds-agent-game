@@ -59,7 +59,7 @@ def verify_candidate_shot(panel, expected):
     expect(panel).to_have_count(0)
 
 
-def decorate(pages, both_see, ending, api):
+def decorate(pages, both_see, ending, api, *, verify=verify_candidate_shot):
     a, b = pages
     saved = a.url
     save_id = urlparse(saved).path.rsplit("/", 1)[1]
@@ -122,7 +122,7 @@ def decorate(pages, both_see, ending, api):
             expect(observer.get_by_role("img")).to_be_visible()
             dismiss(observer)
             if candidates:
-                verify_candidate_shot(keeper, "signal_lock")
+                verify(keeper, "signal_lock")
             elif ending == "guide_now":
                 a.wait_for_function(
                     "cutsceneCheck.captions.includes('灯塔与观测端已建立联络。') && "
@@ -203,7 +203,7 @@ def decorate(pages, both_see, ending, api):
                 ).to_have_count(0)
                 if candidates and ending == "guide_now":
                     expect(panel.locator("video")).to_have_count(1)
-                    verify_candidate_shot(panel, "guide_ship")
+                    verify(panel, "guide_ship")
                 else:
                     expect(panel.get_by_role("img")).to_be_visible()
                 if role == "a" and not (candidates and ending == "guide_now"):

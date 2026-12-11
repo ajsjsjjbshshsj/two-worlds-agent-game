@@ -105,7 +105,7 @@ def go_offline(page):
     ).to_be_visible()
 
 
-def finish(pages, both_see, ending, *, thorough, api):
+def finish(pages, both_see, ending, *, thorough, api, verify=verify_candidate_shot):
     station, train = pages
     labels = {"rescue_detour": "绕行救援", "return_station": "直接归站"}
     chosen = labels[ending]
@@ -261,7 +261,7 @@ def finish(pages, both_see, ending, *, thorough, api):
     summary = "绕行救援" if ending == "rescue_detour" else "直接归站"
     if os.environ.get("VITE_CINEMATIC_CANDIDATES") == "1":
         if ending == "return_station":
-            dismiss_rail_or_ending(pages, "homecoming")
+            dismiss_rail_or_ending(pages, "homecoming", verify=verify)
         else:
             for page in pages:
                 expect(page.locator("[data-cutscene] video")).to_have_count(0)
@@ -311,14 +311,14 @@ def finish(pages, both_see, ending, *, thorough, api):
 FINISHED = []
 
 
-def dismiss_rail_or_ending(pages, shot):
+def dismiss_rail_or_ending(pages, shot, *, verify=verify_candidate_shot):
     cue_ids = (
         ("boarding_a_rail_connection", "boarding_b_station_ambience")
         if shot == "rail_join"
         else ("completed_a_return_station_a", "completed_b_return_station_b")
     )
     for page, cue in zip(pages, cue_ids, strict=True):
-        verify_candidate_shot(page.locator(f'[data-cutscene="{cue}"]'), shot)
+        verify(page.locator(f'[data-cutscene="{cue}"]'), shot)
 
 
 def play(root, api, ui):

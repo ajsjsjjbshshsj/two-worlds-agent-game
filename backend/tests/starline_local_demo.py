@@ -1,6 +1,7 @@
 """Play the local Demo from its public home page with two isolated Cookie jars."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
+import json
 import os
 from pathlib import Path
 import re
@@ -9,13 +10,17 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
+from urllib.parse import urlparse
 
 import httpx
 from playwright.sync_api import expect, sync_playwright
 
 from tests.identity_support import PASSWORD, unique_email
+from tests.lighthouse_cutscene_browser import OBSERVE, decorate, rejected
 from tests.lighthouse_signal_browser import both_see
+from tests.lighthouse_tide_browser import play as play_tide
 from tests.restart_support import until
+from tests.starline_endings_browser import dismiss_rail_or_ending, finish
 from tests.starline_survey_browser import exercise_survey
 from twoworlds.demo_content import generate_demo_content
 
@@ -57,33 +62,42 @@ def register(page, ui, name, console):
     return email
 
 
+def join_room(a, b, ui, console):
+    register(a, ui, "试玩角色 A", console)
+    register(b, ui, "试玩角色 B", console)
+    a.locator('[data-test="create-pair"]').click()
+    b.goto(a.locator("#invite-link").input_value())
+    b.get_by_role("link", name="进入我的房间").click()
+    b.locator('[data-test="join-pair"]').click()
+    for page in (a, b):
+        expect(page.get_by_role("heading", name="双方已就位")).to_be_visible()
+
+
+def open_story(pages, title, *, from_game=False):
+    for page, role, action in zip(
+        pages, ("a", "b"), ("start-save", "continue-save"), strict=True
+    ):
+        link = "返回书架" if from_game else "进入剧本书架"
+        page.get_by_role("link", name=link, exact=False).click()
+        card = page.locator('[data-test="script-card"]').filter(has_text=title)
+        expect(card).to_have_count(1)
+        if role == "a":
+            card.locator("select").select_option("1.2.0")
+        card.locator(f'[data-test="{action}"]').click()
+        save = page.locator('[data-test="save-entry"]')
+        expect(save).to_have_attribute("data-content-version", "1.2.0")
+        expect(save).to_have_attribute("data-role", role)
+    assert pages[0].url == pages[1].url
+
+
 def play(ui, console, restart):
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
         a = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
         b = browser.new_context().new_page()
-        register(a, ui, "站台试玩", console)
-        register(b, ui, "列车试玩", console)
-        a.locator('[data-test="create-pair"]').click()
-        b.goto(a.locator("#invite-link").input_value())
-        b.get_by_role("link", name="进入我的房间").click()
-        b.locator('[data-test="join-pair"]').click()
-        expect(b.get_by_role("heading", name="双方已就位")).to_be_visible()
-        expect(a.get_by_role("heading", name="双方已就位")).to_be_visible()
-        for page, action in ((a, "start-save"), (b, "continue-save")):
-            page.get_by_role("link", name="进入剧本书架").click()
-            cards = page.locator('[data-test="script-card"]').filter(
-                has_text="末班星轨"
-            )
-            expect(cards).to_have_count(1)
-            if page == a:
-                cards.locator("select").select_option("1.2.0")
-            cards.locator(f'[data-test="{action}"]').click()
-            expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
-                "data-content-version", "1.2.0"
-            )
-        assert a.url == b.url
         pages = (a, b)
+        join_room(a, b, ui, console)
+        open_story(pages, "末班星轨")
         exercise_survey(pages, lambda version: both_see(pages, version))
         restart()
         for page, role in ((a, "A"), (b, "B")):
@@ -101,7 +115,153 @@ def play(ui, console, restart):
     print("Demo: UI registration, room, both roles, S02/S03, restart at v23 passed")
 
 
-def native(scenario=play):
+def verify_demo_shot(panel, shot):
+    candidate = ROOT / f"frontend/src/3d/assets/cinematics/{shot}.json"
+    caption = json.loads(candidate.read_text("utf-8"))["captions"][0]
+    video = panel.locator("video")
+    expect(video).to_have_count(1)
+    element = video.element_handle()
+    assert element is not None
+    source = element.evaluate(
+        """(video, time) => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('no decoded video frame')), 5000);
+        function frame(_, {mediaTime}) {
+            if (mediaTime < time - 0.06) return video.requestVideoFrameCallback(frame);
+            clearTimeout(timer);
+            video.pause();
+            resolve([video.videoWidth, video.videoHeight, video.currentSrc]);
+        }
+        video.currentTime = time;
+        video.requestVideoFrameCallback(frame);
+    })""",
+        (caption["start"] + caption["end"]) / 2,
+    )
+    assert source[:2] == [1280, 720]
+    assert urlparse(source[2]).path.rsplit("/", 1)[-1] in {
+        f"{shot}.mp4",
+        f"{shot}.webm",
+    }
+    expect(panel.locator("[data-cutscene-caption]")).to_have_text(caption["text"])
+    expect(panel.get_by_role("button", name="播放演出声音")).to_have_count(0)
+    expect(panel.get_by_text("演出声音暂不可用。")).to_have_count(0)
+    cue = panel.get_attribute("data-cutscene")
+    natural = shot == "signal_lock" or cue.startswith(
+        ("b_", "boarding_b_", "completed_b_")
+    )
+    if natural:
+        assert element.evaluate("""video => new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('no video ended event')), 5000);
+            video.addEventListener('ended', event => {
+                clearTimeout(timer);
+                resolve(event.isTrusted);
+            }, {once: true});
+            video.currentTime = video.duration - 0.15;
+            video.play().catch(reject);
+        })""")
+    else:
+        panel.get_by_role("button", name="跳过演出").click()
+    expect(panel).to_have_count(0)
+    assert element.evaluate("video => video.paused && !video.hasAttribute('src')")
+    print(
+        f"Demo candidate {shot}: decoded, timed caption, {'ended' if natural else 'skipped'}, released"
+    )
+
+
+def play_cinematics(root, api, ui, console):
+    with httpx.Client(base_url=api, trust_env=False) as http:
+        scripts = http.get("/api/scripts").raise_for_status().json()
+        assert {(item["id"], item["content_version"]) for item in scripts} == {
+            (story, version)
+            for story in ("starline", "lighthouse")
+            for version in ("1.0.0", "1.2.0")
+        }
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
+        a = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        b = browser.new_context().new_page()
+        pages = (a, b)
+        audio_requests = []
+        for page in pages:
+            page.add_init_script(OBSERVE)
+            page.on(
+                "request",
+                lambda request: (
+                    audio_requests.append(urlparse(request.url).path.rsplit("/", 1)[-1])
+                    if "/media/" in request.url
+                    else None
+                ),
+            )
+        join_room(a, b, ui, console)
+        open_story(pages, "末班星轨")
+
+        def version(number):
+            both_see(pages, number)
+
+        def install(press):
+            for page in pages:
+                page.evaluate(
+                    "path => cutsceneCheck.heldRead = path",
+                    "/api" + urlparse(page.url).path,
+                )
+            press()
+
+        def installed(views):
+            dismiss_rail_or_ending(views, "rail_join", verify=verify_demo_shot)
+            for page in views:
+                page.evaluate("cutsceneCheck.heldRead = null")
+
+        exercise_survey(pages, version, install=install, installed=installed)
+        finish(
+            pages,
+            version,
+            "return_station",
+            thorough=False,
+            api=api,
+            verify=verify_demo_shot,
+        )
+        open_story(pages, "跨时灯塔", from_game=True)
+        lighthouse = a.url
+        play_tide(
+            root,
+            api,
+            ui,
+            open_game=lambda *_args, **_kwargs: nullcontext((pages, version)),
+            endings=("guide_now",),
+            decorate=lambda *args: decorate(*args, verify=verify_demo_shot),
+            rejected=rejected,
+        )
+        a.get_by_role("link", name="返回书架", exact=False).click()
+        expect(
+            a.locator('[data-test="script-card"]').filter(has_text="跨时灯塔")
+        ).to_be_visible()
+        a.goto(lighthouse)
+        expect(a.locator('[data-test="save-entry"]')).to_have_attribute(
+            "data-role", "a"
+        )
+        expect(a.locator("[data-cutscene]")).to_have_count(0)
+        a.context.add_cookies(b.context.cookies([api]))
+        a.reload()
+        expect(a.locator('[data-test="save-entry"]')).to_have_attribute(
+            "data-role", "b"
+        )
+        expect(a.locator('[data-test="save-entry"]')).to_have_attribute(
+            "data-version", "28"
+        )
+        expect(a.locator("[data-cutscene]")).to_have_count(0)
+        assert not set(audio_requests) & {
+            "rail_connection",
+            "signal_lock",
+            "guide_now_voice",
+            "departure_horn",
+        }
+        browser.close()
+    print(
+        "Demo cinematics: UI registration, shared room, both 1.2.0 scripts and all four candidates passed"
+    )
+
+
+def native(scenario=play, *, cinematics=False):
     # This path exercises the Windows host filesystem and the real Demo launcher.
     with TemporaryDirectory() as temporary, ExitStack() as stack:
         root = Path(temporary)
@@ -160,7 +320,13 @@ def native(scenario=play):
             first.wait(timeout=15)
             backend()
 
-        scenario(ui, lambda: console.read_text("utf-8", errors="replace"), restart)
+        def read_console():
+            return console.read_text("utf-8", errors="replace")
+
+        if cinematics:
+            play_cinematics(root, api, ui, read_console)
+        else:
+            scenario(ui, read_console, restart)
 
 
 if __name__ == "__main__":
@@ -186,5 +352,8 @@ if __name__ == "__main__":
             lambda: subprocess.check_output([*compose, "logs", "backend"]).decode(),
             restart,
         )
+    elif sys.argv[1:] == ["--cinematics"]:
+        os.environ["VITE_CINEMATIC_CANDIDATES"] = "1"
+        native(cinematics=True)
     else:
         native()

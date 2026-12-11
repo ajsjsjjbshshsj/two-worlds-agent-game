@@ -387,3 +387,6 @@ jobs:
         working-directory: backend
       - run: uv run --locked python -m tests.starline_local_demo
         working-directory: backend
+      - name: R4.2 four candidate shots through the native local Demo
+        run: uv run --locked python -m tests.starline_local_demo --cinematics
+        working-directory: backend

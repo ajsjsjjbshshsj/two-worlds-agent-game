@@ -25,6 +25,60 @@ VITE_API_BASE_URL=http://127.0.0.1:8016 npm run dev -- --port 5186 --strictPort
 
 在 PowerShell 中先执行 `$env:VITE_API_BASE_URL='http://127.0.0.1:8016'`，再运行 `npm.cmd run dev -- --port 5186 --strictPort`。浏览器打开 `http://127.0.0.1:5186`。后端 `TWOWORLDS_ALLOWED_ORIGINS` 须精确包含该来源。前后端端口可不同，本地联调用同一主机名与协议，避免将 `localhost` 与 `127.0.0.1` 混用。Vite 环境变量是公开配置。
 
+### R4.2 · Windows 本地双人试玩
+
+以下两个终端都从仓库根目录开始。所有服务仅监听本机回环地址，试玩使用独立 SQLite 文件、控制台验证码、AI demo 模式和测试专用内容目录。生成器提供两部剧本各 `1.0.0` 和 `1.2.0`，输出标记为 `LOCAL DEMO ONLY - SYNTHETIC TEST-ONLY - NOT FORMAL PUBLICATION`。R4.2 的四段无声候选视频由 Vite 开发开关启用。
+
+终端一运行后端。每次照抄下面命令会创建新目录；若要继续之前的试玩，把 `$demo` 指向旧试玩目录并跳过生成命令。试玩存档保存在该目录下的 `demo.sqlite`。
+
+```powershell
+uv sync --project backend --locked --group dev
+$demo = Join-Path (Get-Location).Path ('work/r42-local-' + [guid]::NewGuid().ToString('N'))
+uv run --project backend --locked python -m twoworlds.demo_content (Join-Path $demo 'bundle')
+if ($LASTEXITCODE -ne 0) { throw 'Demo content generation failed' }
+
+$env:TWOWORLDS_MODE = 'demo'
+$env:TWOWORLDS_STORAGE_BACKEND = 'sqlite'
+$env:TWOWORLDS_HOST = '127.0.0.1'
+$env:TWOWORLDS_PORT = '8016'
+$env:TWOWORLDS_SQLITE_PATH = Join-Path $demo 'demo.sqlite'
+$env:TWOWORLDS_DEMO_PUBLICATION_ROOT = Join-Path $demo 'bundle/releases'
+$env:TWOWORLDS_ALLOWED_ORIGINS = 'http://127.0.0.1:5186'
+$env:TWOWORLDS_EMAIL_MODE = 'console'
+$env:TWOWORLDS_AI_MODE = 'demo'
+$env:TWOWORLDS_SHOW_UNRELEASED = 'true'
+$secret = [byte[]]::new(32)
+$generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$generator.GetBytes($secret)
+$generator.Dispose()
+$env:TWOWORLDS_VERIFICATION_SECRET = [Convert]::ToBase64String($secret)
+uv run --project backend --locked python -m twoworlds.server
+```
+
+终端二运行前端。保持前后端都使用 `127.0.0.1`，这样两个端口间可共享当前浏览器的本地会话。
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+$env:VITE_API_BASE_URL = 'http://127.0.0.1:8016'
+$env:VITE_DEMO_MODE = 'true'
+$env:VITE_CINEMATIC_CANDIDATES = '1'
+npm.cmd run dev -- --port 5186 --strictPort
+```
+
+1. 用两个独立浏览器配置打开 [试玩首页](http://127.0.0.1:5186/)，例如 Chrome 普通窗口和 Edge 普通窗口。每边点「立即注册」，分别使用 `r42-a@example.test` 和 `r42-b@example.test` 或两组新地址，并设置各自密码。点击发送验证码，去后端终端复制对应邮箱 `purpose=register` 后的六位 `code`，再点「注册并登录」。
+2. A 创建双人房间并复制邀请链接。B 在自己的浏览器打开整条链接，点「进入我的房间」，再确认加入。双方看到「双方已就位」后，A 先进入书架，选择剧本的 `1.2.0` 并开档。B 再进入书架点击继续。若 B 已提前打开书架，刷新后再继续。两部剧本可使用同一房间，从游戏页点「返回书架」切换。
+3. 玩家动作需由服务器确认。希望看动态视频时，确认浏览器或系统没有为该页启用「减少动态效果」。该设置开启时显示静态替代。请在触发前让两个浏览器窗口可见，以免后台场景暂停。已确认的旧情节在刷新或返回时不会重播，重看可新开房间从头走一遍。
+
+| 候选镜头 | 触发动作 |
+| --- | --- |
+| `rail_join` · 导轨接通 | 星轨 1.2.0。双方检查各自线索，A 将回声闸开向东、挡板朝候车厅展开并设置主桥标钉，B 开声呐并采集回声轮廓。B 开启测量批次，采集近端锚点、桥侧锚点，复核并发布施工位置。A 点击「安装已发布导轨」。 |
+| `homecoming` · 直接归站 | 星轨 1.2.0。安装后 B 设置引擎开启、声呐关闭、灯开启，确认站台信号。A 依次核对站台信号、选二号轨、查看间隙并锁定对位，B 确认接近许可并发车。双方选择「直接归站」。 |
+| `signal_lock` · 信号锁定 | 灯塔 1.2.0。双方检查各自设备线索，B 选琥珀滤镜。A 将 90° 的稳光切到脉冲并标记变化。B 确认光束对照并发出挑战，A 根据自己的维护带提交回信。B 核验后点击「锁定信号」。 |
+| `guide_ship` · 立即引航 | 灯塔 1.2.0。锁定后 B 给塔供电，A 检查时钟，B 选择稳流，A 复位到静止刻线并维修。A 读完整潮刻册并提交潮汐范围，B 沿岸细扫、定向复扫再确认航路。双方选择「立即引航」。 |
+
+关闭时在两个终端分别按 `Ctrl+C`。保留试玩目录即可下次继续。目录接口可直接访问 [`127.0.0.1:8016/api/scripts`](http://127.0.0.1:8016/api/scripts)。要用隔离临时库复验完整轨迹，在 `backend` 运行 `uv run --locked python -m tests.starline_local_demo --cinematics`，需要预先安装 Playwright Chromium。
+
 ## 页面与会话
 
 | 路由 | 行为 |
