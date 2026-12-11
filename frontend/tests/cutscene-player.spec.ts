@@ -197,13 +197,20 @@ it('never mounts a video in reduced motion and releases playback if the preferen
   await w.get('button').trigger('click')
   motion.matches = false
   motion.dispatchEvent(new Event('change'))
+  let rejectOldPlay!: (reason: DOMException) => void
+  vi.mocked(HTMLMediaElement.prototype.play).mockReturnValueOnce(
+    new Promise((_, reject) => (rejectOldPlay = reject)),
+  )
   await w.setProps({ snapshot: frame(24) })
   const previous = w.get('video')
   motion.matches = true
   motion.dispatchEvent(new Event('change'))
   await flushPromises()
+  rejectOldPlay(new DOMException('Playback was interrupted', 'AbortError'))
+  await flushPromises()
   expect(previous.attributes('src')).toBeUndefined()
   expect(w.find('img').exists()).toBe(true)
+  expect(w.text()).not.toContain('视频暂不可用')
   w.unmount()
 })
 

@@ -1,0 +1,145 @@
+{
+  "blender": "4.3.2",
+  "ffmpeg": "8.1.1",
+  "author": "TwoWorlds project, R4.2 original production",
+  "license": "Internal review only. Production release and commercial use await signature.",
+  "review": "production_candidate",
+  "shots": [
+    {
+      "id": "rail_join",
+      "script": "starline",
+      "scene": "boarding",
+      "duration": 7,
+      "poster_source_frame": 119,
+      "assets": [
+        {
+          "file": "art-src/cinematics/rail_join.blend",
+          "bytes": 252488,
+          "sha256": "2f56d3e7d276e7aaa5307af83cfcf2d621cec5d9efd119a855b4591148fc2ec1"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/rail_join.mp4",
+          "bytes": 2213760,
+          "sha256": "1808895da699424679b0ac221bd6c4dcaa5c94c3bc38f1cff489e6b18c37dfdb"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/rail_join.webm",
+          "bytes": 1775141,
+          "sha256": "7e36d51ad29b634d12076508a47f8c214f994ff9453aecda580beafcc83e3cfc"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/rail_join.png",
+          "bytes": 1077536,
+          "sha256": "deddd3be6a730d049a05ebf3a8509bd26ee7174f19bfb5fcecd3f1b3790b8525"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/rail_join.json",
+          "bytes": 432,
+          "sha256": "d866a118bfad09b16ac5f66845ab085ab24e26da42e8e96c9307e683c979394b"
+        }
+      ]
+    },
+    {
+      "id": "homecoming",
+      "script": "starline",
+      "scene": "completed",
+      "duration": 9,
+      "poster_source_frame": 206,
+      "assets": [
+        {
+          "file": "art-src/cinematics/homecoming.blend",
+          "bytes": 292042,
+          "sha256": "a72c2d54eaa007ff015b6c9c4374fa01cb7f8e406a943148a5e9943d8d19d66e"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/homecoming.mp4",
+          "bytes": 1923832,
+          "sha256": "dc4ad4db165b46dcd0763d6ff7b1559de6fbbc078aaa7263e18286299dc71475"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/homecoming.webm",
+          "bytes": 1325226,
+          "sha256": "5d6830e4c945faaa722d49f8b43148c460bec189331e81b3ab839a964631d9cb"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/homecoming.png",
+          "bytes": 1041341,
+          "sha256": "c6afae2fa298f68a88bf0c7fdfa2b177035d5a1a88a1a4177e8bd025c9ef4ff7"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/homecoming.json",
+          "bytes": 441,
+          "sha256": "31697c13dc1306a700470a18eabd423a6bd593948bc950fcd9392615f73d2494"
+        }
+      ]
+    },
+    {
+      "id": "signal_lock",
+      "script": "lighthouse",
+      "scene": "repair",
+      "duration": 7,
+      "poster_source_frame": 137,
+      "assets": [
+        {
+          "file": "art-src/cinematics/signal_lock.blend",
+          "bytes": 686832,
+          "sha256": "b259aab727cca669b036a5179e4fadbda2700a6c710fa2a3338ab23f8c3596dc"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/signal_lock.mp4",
+          "bytes": 494723,
+          "sha256": "a961ac3656ccd920ed87bc9a31c49729b82104bc5af703eaadeedb32c75f0964"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/signal_lock.webm",
+          "bytes": 118944,
+          "sha256": "20fd9cdb5ef8399b0398c9e9a30044f3b2d5487e71d2d03d5f98fa90872b672d"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/signal_lock.png",
+          "bytes": 658651,
+          "sha256": "d20e6508cb24c28cb206c32381b428fd4448be1f12f87adc28eb5ecc7202ec2d"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/signal_lock.json",
+          "bytes": 465,
+          "sha256": "3af86f366d6222dd945a894928b9518488bdcb1e47d48735441751cb5f9ed4e8"
+        }
+      ]
+    },
+    {
+      "id": "guide_ship",
+      "script": "lighthouse",
+      "scene": "completed",
+      "duration": 9,
+      "poster_source_frame": 158,
+      "assets": [
+        {
+          "file": "art-src/cinematics/guide_ship.blend",
+          "bytes": 689266,
+          "sha256": "2e3a1284be93519a8b2666d6eaa3ea29be5c0e1a753c8527feae9aa2d33f9b8c"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/guide_ship.mp4",
+          "bytes": 839583,
+          "sha256": "eac0b009973368d77b4cade356e5a09edc193ffdbdf530f393ed09056375172c"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/guide_ship.webm",
+          "bytes": 289640,
+          "sha256": "61f798486e62eacfc1acaf408c0c8f5a7bf3bf6722e3c69e319b3fe5ad5ce7ab"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/guide_ship.png",
+          "bytes": 708828,
+          "sha256": "19cc27b46d96e2ec3fed6e8e58f35e51694f2cd398979f0b0bfad1db76b29507"
+        },
+        {
+          "file": "frontend/src/3d/assets/cinematics/guide_ship.json",
+          "bytes": 479,
+          "sha256": "02f45169424ad7a0e384e45a34ef35663f5c2335c419f9a5a8bc52c6e720e3e5"
+        }
+      ]
+    }
+  ]
+}
