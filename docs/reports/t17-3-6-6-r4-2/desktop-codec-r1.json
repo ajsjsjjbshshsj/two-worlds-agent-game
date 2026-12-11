@@ -1,0 +1,684 @@
+{
+  "test": "frontend/e2e/cinematic_candidates.py",
+  "code_sha": "75c000375f541905dfac38c287bfaab145e67389",
+  "date": "2026-12-11",
+  "platform": "Windows desktop",
+  "browsers": [
+    {
+      "channel": "chrome",
+      "version": "158.0.8127.108",
+      "lifecycle_cases": [
+        {
+          "shot": "rail_join",
+          "mode": "reduce"
+        },
+        {
+          "shot": "homecoming",
+          "mode": "reduce"
+        },
+        {
+          "shot": "signal_lock",
+          "mode": "reduce"
+        },
+        {
+          "shot": "guide_ship",
+          "mode": "reduce"
+        },
+        {
+          "shot": "rail_join",
+          "mode": "fetch-error"
+        },
+        {
+          "shot": "homecoming",
+          "mode": "fetch-error"
+        },
+        {
+          "shot": "signal_lock",
+          "mode": "fetch-error"
+        },
+        {
+          "shot": "guide_ship",
+          "mode": "fetch-error"
+        },
+        {
+          "shot": "rail_join",
+          "mode": "decode-error"
+        },
+        {
+          "shot": "homecoming",
+          "mode": "decode-error"
+        },
+        {
+          "shot": "signal_lock",
+          "mode": "decode-error"
+        },
+        {
+          "shot": "guide_ship",
+          "mode": "decode-error"
+        },
+        {
+          "shot": "rail_join",
+          "mode": "offline"
+        },
+        {
+          "shot": "homecoming",
+          "mode": "offline"
+        },
+        {
+          "shot": "signal_lock",
+          "mode": "offline"
+        },
+        {
+          "shot": "guide_ship",
+          "mode": "offline"
+        },
+        {
+          "shot": "rail_join",
+          "mode": "switch"
+        },
+        {
+          "shot": "homecoming",
+          "mode": "switch"
+        },
+        {
+          "shot": "signal_lock",
+          "mode": "switch"
+        },
+        {
+          "shot": "guide_ship",
+          "mode": "switch"
+        },
+        {
+          "shot": "rail_join",
+          "mode": "leave"
+        },
+        {
+          "shot": "homecoming",
+          "mode": "leave"
+        },
+        {
+          "shot": "signal_lock",
+          "mode": "leave"
+        },
+        {
+          "shot": "guide_ship",
+          "mode": "leave"
+        }
+      ],
+      "decoded_runs": [
+        {
+          "shot": "rail_join",
+          "role": "a",
+          "viewport": {
+            "width": 1440,
+            "height": 900
+          },
+          "encoded_file": "rail_join.mp4",
+          "encoded_sha256": "1808895da699424679b0ac221bd6c4dcaa5c94c3bc38f1cff489e6b18c37dfdb",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "rail_connection"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "rail_join",
+          "role": "b",
+          "viewport": {
+            "width": 430,
+            "height": 932
+          },
+          "encoded_file": "rail_join.mp4",
+          "encoded_sha256": "1808895da699424679b0ac221bd6c4dcaa5c94c3bc38f1cff489e6b18c37dfdb",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "station_ambience"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "homecoming",
+          "role": "a",
+          "viewport": {
+            "width": 1280,
+            "height": 800
+          },
+          "encoded_file": "homecoming.mp4",
+          "encoded_sha256": "dc4ad4db165b46dcd0763d6ff7b1559de6fbbc078aaa7263e18286299dc71475",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "return_station_a"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "homecoming",
+          "role": "b",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "encoded_file": "homecoming.mp4",
+          "encoded_sha256": "dc4ad4db165b46dcd0763d6ff7b1559de6fbbc078aaa7263e18286299dc71475",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "return_station_b"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "signal_lock",
+          "role": "a",
+          "viewport": {
+            "width": 430,
+            "height": 932
+          },
+          "encoded_file": "signal_lock.mp4",
+          "encoded_sha256": "a961ac3656ccd920ed87bc9a31c49729b82104bc5af703eaadeedb32c75f0964",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "signal_lock"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "signal_lock",
+          "role": "b",
+          "viewport": {
+            "width": 1440,
+            "height": 900
+          },
+          "encoded_file": "signal_lock.mp4",
+          "encoded_sha256": "a961ac3656ccd920ed87bc9a31c49729b82104bc5af703eaadeedb32c75f0964",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "signal_lock"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "guide_ship",
+          "role": "a",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "encoded_file": "guide_ship.mp4",
+          "encoded_sha256": "eac0b009973368d77b4cade356e5a09edc193ffdbdf530f393ed09056375172c",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "guide_now_a",
+            "guide_now_voice",
+            "departure_horn"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "guide_ship",
+          "role": "b",
+          "viewport": {
+            "width": 1280,
+            "height": 800
+          },
+          "encoded_file": "guide_ship.mp4",
+          "encoded_sha256": "eac0b009973368d77b4cade356e5a09edc193ffdbdf530f393ed09056375172c",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "guide_now_b",
+            "guide_now_voice",
+            "departure_horn"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "rail_join",
+          "role": "b",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "encoded_file": "rail_join.webm",
+          "encoded_sha256": "7e36d51ad29b634d12076508a47f8c214f994ff9453aecda580beafcc83e3cfc",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "station_ambience"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "homecoming",
+          "role": "b",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "encoded_file": "homecoming.webm",
+          "encoded_sha256": "5d6830e4c945faaa722d49f8b43148c460bec189331e81b3ab839a964631d9cb",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "return_station_b"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "signal_lock",
+          "role": "b",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "encoded_file": "signal_lock.webm",
+          "encoded_sha256": "20fd9cdb5ef8399b0398c9e9a30044f3b2d5487e71d2d03d5f98fa90872b672d",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "signal_lock"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "guide_ship",
+          "role": "b",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "encoded_file": "guide_ship.webm",
+          "encoded_sha256": "61f798486e62eacfc1acaf408c0c8f5a7bf3bf6722e3c69e319b3fe5ad5ce7ab",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "guide_now_b",
+            "guide_now_voice",
+            "departure_horn"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        }
+      ]
+    },
+    {
+      "channel": "msedge",
+      "version": "158.0.4370.61",
+      "lifecycle_cases": [
+        {
+          "shot": "rail_join",
+          "mode": "reduce"
+        },
+        {
+          "shot": "homecoming",
+          "mode": "reduce"
+        },
+        {
+          "shot": "signal_lock",
+          "mode": "reduce"
+        },
+        {
+          "shot": "guide_ship",
+          "mode": "reduce"
+        },
+        {
+          "shot": "rail_join",
+          "mode": "fetch-error"
+        },
+        {
+          "shot": "homecoming",
+          "mode": "fetch-error"
+        },
+        {
+          "shot": "signal_lock",
+          "mode": "fetch-error"
+        },
+        {
+          "shot": "guide_ship",
+          "mode": "fetch-error"
+        },
+        {
+          "shot": "rail_join",
+          "mode": "decode-error"
+        },
+        {
+          "shot": "homecoming",
+          "mode": "decode-error"
+        },
+        {
+          "shot": "signal_lock",
+          "mode": "decode-error"
+        },
+        {
+          "shot": "guide_ship",
+          "mode": "decode-error"
+        },
+        {
+          "shot": "rail_join",
+          "mode": "offline"
+        },
+        {
+          "shot": "homecoming",
+          "mode": "offline"
+        },
+        {
+          "shot": "signal_lock",
+          "mode": "offline"
+        },
+        {
+          "shot": "guide_ship",
+          "mode": "offline"
+        },
+        {
+          "shot": "rail_join",
+          "mode": "switch"
+        },
+        {
+          "shot": "homecoming",
+          "mode": "switch"
+        },
+        {
+          "shot": "signal_lock",
+          "mode": "switch"
+        },
+        {
+          "shot": "guide_ship",
+          "mode": "switch"
+        },
+        {
+          "shot": "rail_join",
+          "mode": "leave"
+        },
+        {
+          "shot": "homecoming",
+          "mode": "leave"
+        },
+        {
+          "shot": "signal_lock",
+          "mode": "leave"
+        },
+        {
+          "shot": "guide_ship",
+          "mode": "leave"
+        }
+      ],
+      "decoded_runs": [
+        {
+          "shot": "rail_join",
+          "role": "a",
+          "viewport": {
+            "width": 1440,
+            "height": 900
+          },
+          "encoded_file": "rail_join.mp4",
+          "encoded_sha256": "1808895da699424679b0ac221bd6c4dcaa5c94c3bc38f1cff489e6b18c37dfdb",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "rail_connection"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "rail_join",
+          "role": "b",
+          "viewport": {
+            "width": 430,
+            "height": 932
+          },
+          "encoded_file": "rail_join.mp4",
+          "encoded_sha256": "1808895da699424679b0ac221bd6c4dcaa5c94c3bc38f1cff489e6b18c37dfdb",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "station_ambience"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "homecoming",
+          "role": "a",
+          "viewport": {
+            "width": 1280,
+            "height": 800
+          },
+          "encoded_file": "homecoming.mp4",
+          "encoded_sha256": "dc4ad4db165b46dcd0763d6ff7b1559de6fbbc078aaa7263e18286299dc71475",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "return_station_a"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "homecoming",
+          "role": "b",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "encoded_file": "homecoming.mp4",
+          "encoded_sha256": "dc4ad4db165b46dcd0763d6ff7b1559de6fbbc078aaa7263e18286299dc71475",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "return_station_b"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "signal_lock",
+          "role": "a",
+          "viewport": {
+            "width": 430,
+            "height": 932
+          },
+          "encoded_file": "signal_lock.mp4",
+          "encoded_sha256": "a961ac3656ccd920ed87bc9a31c49729b82104bc5af703eaadeedb32c75f0964",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "signal_lock"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "signal_lock",
+          "role": "b",
+          "viewport": {
+            "width": 1440,
+            "height": 900
+          },
+          "encoded_file": "signal_lock.mp4",
+          "encoded_sha256": "a961ac3656ccd920ed87bc9a31c49729b82104bc5af703eaadeedb32c75f0964",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "signal_lock"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "guide_ship",
+          "role": "a",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "encoded_file": "guide_ship.mp4",
+          "encoded_sha256": "eac0b009973368d77b4cade356e5a09edc193ffdbdf530f393ed09056375172c",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "guide_now_a",
+            "guide_now_voice",
+            "departure_horn"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "guide_ship",
+          "role": "b",
+          "viewport": {
+            "width": 1280,
+            "height": 800
+          },
+          "encoded_file": "guide_ship.mp4",
+          "encoded_sha256": "eac0b009973368d77b4cade356e5a09edc193ffdbdf530f393ed09056375172c",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "guide_now_b",
+            "guide_now_voice",
+            "departure_horn"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "rail_join",
+          "role": "b",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "encoded_file": "rail_join.webm",
+          "encoded_sha256": "7e36d51ad29b634d12076508a47f8c214f994ff9453aecda580beafcc83e3cfc",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "station_ambience"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "homecoming",
+          "role": "b",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "encoded_file": "homecoming.webm",
+          "encoded_sha256": "5d6830e4c945faaa722d49f8b43148c460bec189331e81b3ab839a964631d9cb",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "return_station_b"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "signal_lock",
+          "role": "b",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "encoded_file": "signal_lock.webm",
+          "encoded_sha256": "20fd9cdb5ef8399b0398c9e9a30044f3b2d5487e71d2d03d5f98fa90872b672d",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "signal_lock"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        },
+        {
+          "shot": "guide_ship",
+          "role": "b",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "encoded_file": "guide_ship.webm",
+          "encoded_sha256": "61f798486e62eacfc1acaf408c0c8f5a7bf3bf6722e3c69e319b3fe5ad5ce7ab",
+          "decoded_dimensions": [
+            1280,
+            720
+          ],
+          "cue_assets": [
+            "guide_now_b",
+            "guide_now_voice",
+            "departure_horn"
+          ],
+          "audio_requests": [],
+          "src_released": true
+        }
+      ]
+    }
+  ]
+}

@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | 视频规格 | `passed` | FFprobe 8.1.1 检查实际文件。MP4 为 H.264 faststart，WebM 为 VP9。八份视频均为 1280×720、24 FPS、yuv420p、SDR BT.709 三项色彩标签齐全，只有一条视频流。最大 2,213,760 B，小于 4 MiB。 |
 | 海报与中文字幕 | `passed` | 四张 PNG 均为 1280×720。字幕 JSON 有中文正文、替代文字和镜头时长，时间段有序、无重叠且在片长内。Chromium 寻址后断言画面已解码、字幕匹配，并在横竖屏截取画面。 |
-| 声轨授权 | `not_applicable` | 四份成片及其兼容版无音轨。本轮仍检查播放器已有的角色专属附加媒体权限。 |
+| 候选声轨 | `not_applicable` | 四份成片及其兼容版无音轨，R4.2-R1 的候选分支也保持 `audio` 为 `undefined`。角色专属附加媒体仍通过既有非候选路径检查。 |
 | 可编辑工程与来源 | `passed` | Blender 4.3.2 以禁用自动运行模式打开四份 `.blend`，均有活动相机及 3–5 个动画动作，帧范围与片长一致。文件清单、链接库、外部图片、声音、文字对象与内嵌文本均为空。制作脚本与 20 项候选资产的大小及 SHA-256 可追溯。仓库记录声明原创制作，未记录使用第三方模型、字体、音频或贴图。该检查覆盖提交内容和来源记录。 |
 | 默认构建与缓存边界 | `passed` | 默认和候选包均重新构建。93 项台账审计通过。默认包排除四个镜头的新媒体和字幕，候选 Worker 同样排除它们的预缓存。候选包内公共画面可被可访问该包的用户取得，角色私有附加媒体仍经受保护接口。 |
 | 美术、版权及正式批准 | `pending` | 未发现人工美术签核或签署的商用授权。台账 93 行中 24 行为 `production_candidate`，其中本轮 20 行、R4.1 四行，`approved = 0`。四份工程的技术完整性有证据，权利与美术审核留待签核。 |
@@ -98,3 +98,24 @@ uv run --locked python -m tests.lighthouse_cutscene_browser --storage sqlite
 设备记录建议采用 `提交 / 日期 / 设备与浏览器 / 角色与镜头 / 网络与方向 / 实际编码 / 步骤和结果 / 证据 / 状态 / 负责人`。Mac Safari 兼容性、两类手机持续体验、PC 帧时间、GPU 实测及人工签核均需独立记录。
 
 **最终结论**　R4.2 内部候选交付 `passed`。正式发布整体验收 `blocked`，外部真机及人工签核仍缺，桌面模拟的 PC 短样本还有超标。R4.3 的下一阶段目标为环境音、装置反馈与音乐候选，等待用户另行授权。
+
+## 6. R4.2-R1 · 候选视频保持无声
+
+本次从 `c93c6c48b2cbd76597725b75b0f05a2f70dbfab8` 继续，验收的实现 SHA 为 `75c000375f541905dfac38c287bfaab145e67389`。[实现提交 CI](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/actions/runs/48723968452) · [PR #86 最新提交与 Checks](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/pull/86/checks)
+
+| 检查 | 状态 | R1 证据 |
+| --- | --- | --- |
+| 故障复现 | `failed` | 修复前，真实 Chromium 在候选导轨接通镜头中收到 A 的非空 cue，发起 `rail_connection` 请求，夹具拒绝请求后显示「演出声音暂不可用。」回归断言因此失败。正式接口对缺失文件返回 `503 CONTENT_UNAVAILABLE`，最终回归夹具按该错误模拟。`signal_lock`、`guide_now_voice`、`departure_horn` 也只有制作声明或测试合成字节。 |
+| 候选无声策略 | `passed` | `cutsceneMedia()` 先确认当前角色的 cue，再从候选清单返回视频、海报和字幕。该路径的 `audio` 为 `undefined`，播放器无需请求或显示声音按钮。旧演出仍使用原有附加音频路径。 |
+| 四段回归与释放 | `passed` | 浏览器夹具读取 1.2.0 的实际 cue 声明，四镜头双方的 `cue.assets` 均非空，包括尚无音频文件的 SFX/旁白、B 的环境音及归站角色海报。测试断言无相关音频请求、无按钮、无错误提示，核对字幕同步、两种视频编码、海报降级、跳过、自然结束及恢复后无历史重播。四镜头分别执行减少动态、取流失败、解码失败、断网、换档切角色、离页。路由切换留在同一文档，直接检查旧视频暂停且 `src` 清除。 |
+| 非候选音频及 A/B 权限 | `passed` | 默认开关下 625 项 Vitest 通过。本机真实 SQLite 使用两个登录上下文跑通旧星轨演出，A 从受保护接口取得测试音频并同步字幕，B 为静态且跨角色请求返回 404。候选开关下本机两剧本的真实 SQLite 双人轨迹亦通过。 |
+| 构建、默认离线与缓存 | `passed` | TypeScript、Prettier、默认及候选生产构建、两次 93 项资产与 Worker 审计通过。真实 Chromium 的默认生产预览验证离线启动与 Cache Storage 隔离。默认产物排除候选文件，候选 Worker 排除其字幕及素材。 |
+| Chromium / Chrome / Edge | `passed` | Playwright Chromium 151 实测 20 次解码和 24 种镜头/生命周期组合，含四档短采样。Windows Chrome 158.0.8127.108、Edge 158.0.4370.61 各实测 12 次解码、24 个组合，均实际解码四份 MP4 与四份 VP9。下方记录包含所用浏览器版本、文件 SHA-256、资产引用、音频请求列表和旧视频释放结果。 |
+| 本地 MongoDB | `blocked` | 本轮启动 Docker Desktop 超时，本地未连接 MongoDB。 |
+| 实现提交 CI | `passed` | Actions `48723968452` 首轮 15/15 通过，包含真实 MongoDB 和 SQLite 双人候选验收、默认 PWA 离线启动及两个资产审计。Linux 全量 pytest 为 2,033 通过、0 失败、1 条警告。收口文档后续提交的 SHA 和实测结果见 PR 最新 Checks。 |
+
+[Windows Chrome 与 Edge 可复核证据](t17-3-6-6-r4-2/desktop-codec-r1.json) · [受保护媒体错误与权限契约](protected-media.md)
+
+按第 4 节启动候选 Vite 后，在运行浏览器脚本前分别设置 `CINEMATIC_BROWSER_CHANNEL=chrome` 和 `CINEMATIC_BROWSER_CHANNEL=msedge`，各使用一个 `CINEMATIC_EVIDENCE` 输出目录。两次输出的 `chromium-samples.json` 可按浏览器版本、编码文件 SHA-256 和音频请求列表对照。需复现四档窗口时，使用 Playwright Chromium 并设置 `CINEMATIC_3D_MATRIX=1`。
+
+**资产复核**　四份实际交付的 `.blend` 与 16 份视频、海报及字幕文件是内部候选。台账的 53 条 `formal file absent; metrics describe synthetic fixture` 为测试合成字节测量，正式媒体仍缺。包括 `signal_lock` 和 `guide_now_voice` 等声明的许可未取得。台账和素材字节均与 R1 基线一致，`approved = 0`。真机、桌面两档性能、GPU 实际帧耗时、四档十分钟、美术审核及商用版权签核状态继续以第 3 和第 5 节为准，正式发布仍为 `blocked`。
