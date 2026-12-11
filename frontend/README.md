@@ -77,7 +77,9 @@ npm.cmd run dev -- --port 5186 --strictPort
 | `signal_lock` · 信号锁定 | 灯塔 1.2.0。双方检查各自设备线索，B 选琥珀滤镜。A 将 90° 的稳光切到脉冲并标记变化。B 确认光束对照并发出挑战，A 根据自己的维护带提交回信。B 核验后点击「锁定信号」。 |
 | `guide_ship` · 立即引航 | 灯塔 1.2.0。锁定后 B 给塔供电，A 检查时钟，B 选择稳流，A 复位到静止刻线并维修。A 读完整潮刻册并提交潮汐范围，B 沿岸细扫、定向复扫再确认航路。双方选择「立即引航」。 |
 
-关闭时在两个终端分别按 `Ctrl+C`。保留试玩目录即可下次继续。目录接口可直接访问 [`127.0.0.1:8016/api/scripts`](http://127.0.0.1:8016/api/scripts)。要用隔离临时库复验完整轨迹，在 `backend` 运行 `uv run --locked python -m tests.starline_local_demo --cinematics`，需要预先安装 Playwright Chromium。
+游戏页顶部的「询问潮汐记录员」面板可以发送私密问题。Demo 模式会标注固定回复。「查看场景提示」和「查看下一条提示」依次展开当前场景的提示。要在 A、B 两边观看动态镜头，两边的「减少动态效果」都应处于关闭状态。
+
+关闭时在两个终端分别按 `Ctrl+C`。保留试玩目录即可下次继续。更新代码后可在同一目录重启后端，继续使用原有试玩账号和存档。目录接口可直接访问 [`127.0.0.1:8016/api/scripts`](http://127.0.0.1:8016/api/scripts)。要用隔离临时库复验完整轨迹，在 `backend` 运行 `uv run --locked python -m tests.starline_local_demo --cinematics`，需要预先安装 Playwright Chromium。
 
 ## 页面与会话
 

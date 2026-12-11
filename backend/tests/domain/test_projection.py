@@ -325,7 +325,8 @@ def test_bidirectional_current_feedback_and_actions_are_derived_from_real_comman
 def test_available_actions_follow_role_scene_and_real_preconditions(
     phase, role, expected
 ):
-    assert action_ids(at(phase), role) == expected
+    expected_actions = expected if phase == "completed" else expected | {"talk"}
+    assert action_ids(at(phase), role) == expected_actions
 
 
 def test_action_fields_and_parameter_choices_are_explicitly_whitelisted():

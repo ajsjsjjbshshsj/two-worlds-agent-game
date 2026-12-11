@@ -119,3 +119,16 @@ uv run --locked python -m tests.lighthouse_cutscene_browser --storage sqlite
 按第 4 节启动候选 Vite 后，在运行浏览器脚本前分别设置 `CINEMATIC_BROWSER_CHANNEL=chrome` 和 `CINEMATIC_BROWSER_CHANNEL=msedge`，各使用一个 `CINEMATIC_EVIDENCE` 输出目录。两次输出的 `chromium-samples.json` 可按浏览器版本、编码文件 SHA-256 和音频请求列表对照。需复现四档窗口时，使用 Playwright Chromium 并设置 `CINEMATIC_3D_MATRIX=1`。
 
 **资产复核**　四份实际交付的 `.blend` 与 16 份视频、海报及字幕文件是内部候选。台账的 53 条 `formal file absent; metrics describe synthetic fixture` 为测试合成字节测量，正式媒体仍缺。包括 `signal_lock` 和 `guide_now_voice` 等声明的许可未取得。台账和素材字节均与 R1 基线一致，`approved = 0`。真机、桌面两档性能、GPU 实际帧耗时、四档十分钟、美术审核及商用版权签核状态继续以第 3 和第 5 节为准，正式发布仍为 `blocked`。
+
+## 7. R4.2 · 本地试玩后续复核
+
+| 验收项 | 状态 | 可复核证据 |
+| --- | --- | --- |
+| NPC 与分级提示 | `passed` | 游戏页移除旧原型说明，页头下可打开「询问潮汐记录员」。SQLite、MongoDB 的 API 测试核对个人 `talk` 动作、当前场景提示、Demo 固定回复及对话隔离。真实浏览器点开面板，验证提示 1 和提示 2 依序可读。通关后禁用提问。 |
+| Vite manifest | `passed` | 旧开发服误返回 `text/html`。`tests.starline_local_demo --cinematics` 对 Vite 实测 `GET` 返回合法 JSON 和 `application/manifest+json`，`HEAD` 无响应体，首页提供 manifest 链接。 |
+| 生产 nginx 静态响应 | `passed` | 隔离 nginx 1.27.5 实测 manifest 返回 200、`application/manifest+json`。客户端请求 `br, gzip` 时返回 gzip 和 `Vary: Accept-Encoding`。当前 nginx 未配置 Brotli。实际响应包含 `manifest-src 'self'` 及摄像头、麦克风、定位、支付、USB 权限限制。部署 smoke 覆盖同一契约。 |
+| 双侧动态 `signal_lock` | `passed` | Windows 的两个独立 Chromium 上下文都设为 `no-preference`，走真实 SQLite 游戏轨迹。v11 的 A、B 角色均解码出 1280×720 帧，按视频时钟核对中文字幕，自然结束后释放视频。B 在 v26 也实际解码 `lighthouse-study.webm` 并可跳过。 |
+| 旧 WebM 失败降级 | `passed` | 旧资源的 Range 请求返回 `206 video/webm`。`tests.lighthouse_cutscene_browser` 受控中断请求，Chromium 记录 `net::ERR_FAILED`，B 侧显示静态海报。Vitest 另验证切到减少动态效果后，旧播放 Promise 的 `AbortError` 不会显示失败提示。 |
+| 用户遇到的间歇性失败 | `pending` | 在未注入故障的双人轨迹中没有收到该错误。受控失败无法确定原始根因，现有播放器实现保持原样。需要用再次出现时的浏览器网络日志区分加载失败与播放取消。 |
+
+本机前端 625 项 Vitest、TypeScript、格式检查及默认、候选两种构建通过。`pytest tests/domain/test_projection.py tests/api/test_dialogue.py -q` 共 120 项通过。最新远端检查见 [PR #86 Checks](https://github.com/ajsjsjjbshshsj/two-worlds-agent-game/pull/86/checks)。正式发布门槛见第 5 节。

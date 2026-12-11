@@ -11,11 +11,34 @@ const icons = [
   'pwa/apple-touch-icon.png',
 ]
 
+function webManifest(base: string) {
+  return JSON.stringify(
+    {
+      id: base,
+      name: 'TwoWorlds',
+      short_name: 'TwoWorlds',
+      start_url: base,
+      scope: base,
+      display: 'standalone',
+      theme_color: '#091725',
+      background_color: '#091725',
+      description: '两个人、两个世界。与搭档合作探索，在线确认并继续共同的故事。',
+      lang: 'zh-CN',
+      icons: [
+        { src: base + icons[0], sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: base + icons[1], sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: base + icons[2], sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ],
+    },
+    null,
+    2,
+  )
+}
+
 export function safePwa(): Plugin {
   let root: string, base: string
   return {
     name: 'twoworlds-safe-pwa',
-    apply: 'build',
     enforce: 'post',
     configResolved(config) {
       root = config.root
@@ -25,6 +48,19 @@ export function safePwa(): Plugin {
         base.split('/').some((p) => p === 'api' || p === 'ws')
       )
         throw new Error('PWA requires an explicit same-origin absolute deployment base')
+    },
+    configureServer(server) {
+      // Register before Vite's HTML history fallback.
+      server.middlewares.use((request, response, next) => {
+        if (
+          (request.method !== 'GET' && request.method !== 'HEAD') ||
+          request.url?.split('?', 1)[0] !== base + 'manifest.webmanifest'
+        )
+          return next()
+        response.setHeader('Content-Type', 'application/manifest+json; charset=utf-8')
+        response.setHeader('Cache-Control', 'no-store')
+        response.end(request.method === 'HEAD' ? undefined : webManifest(base))
+      })
     },
     transformIndexHtml() {
       return [
@@ -39,27 +75,7 @@ export function safePwa(): Plugin {
       // Vite fills dynamic import preload dependencies during its normal bundle hook.
       order: 'post',
       async handler(_options, bundle) {
-        const manifest = JSON.stringify(
-          {
-            id: base,
-            name: 'TwoWorlds',
-            short_name: 'TwoWorlds',
-            start_url: base,
-            scope: base,
-            display: 'standalone',
-            theme_color: '#091725',
-            background_color: '#091725',
-            description: '两个人、两个世界。与搭档合作探索，在线确认并继续共同的故事。',
-            lang: 'zh-CN',
-            icons: [
-              { src: base + icons[0], sizes: '192x192', type: 'image/png', purpose: 'any' },
-              { src: base + icons[1], sizes: '512x512', type: 'image/png', purpose: 'any' },
-              { src: base + icons[2], sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-            ],
-          },
-          null,
-          2,
-        )
+        const manifest = webManifest(base)
         const offline = readFileSync(resolve(root, 'pwa/offline.html'), 'utf8').replaceAll(
           '__BASE__',
           base,

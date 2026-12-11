@@ -167,14 +167,22 @@ finally:
         assert "max-age=" in homepage.headers["strict-transport-security"]
         assert homepage.headers["x-content-type-options"] == "nosniff"
         assert "no-store" in a.get("/sw.js").headers["cache-control"]
-        manifest = a.get("/manifest.webmanifest", headers={"Accept-Encoding": "gzip"})
+        manifest = a.get(
+            "/manifest.webmanifest", headers={"Accept-Encoding": "br, gzip"}
+        )
         assert manifest.status_code == 200
         assert manifest.headers["content-type"] == "application/manifest+json"
         assert manifest.headers["content-encoding"] == "gzip"
+        assert "accept-encoding" in manifest.headers["vary"].lower()
         assert manifest.json()["name"] == "TwoWorlds"
         assert "no-store" in manifest.headers["cache-control"]
         csp = homepage.headers["content-security-policy"]
         assert "default-src 'self'" in csp and "wss://localhost" in csp
+        assert "manifest-src 'self'" in manifest.headers["content-security-policy"]
+        assert (
+            manifest.headers["permissions-policy"]
+            == homepage.headers["permissions-policy"]
+        )
         assert "microphone=()" in homepage.headers["permissions-policy"]
         favicon = a.get("/favicon.ico")
         assert favicon.status_code == 200 and favicon.content.startswith(

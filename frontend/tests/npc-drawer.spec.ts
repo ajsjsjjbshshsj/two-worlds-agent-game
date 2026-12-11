@@ -26,6 +26,7 @@ it('displays the role’s reply and reveals current-scene hints in order', async
   })
   expect(drawer.get('summary').text()).toBe('询问潮汐记录员')
   expect(drawer.text()).toContain('记录员回复')
+  expect(drawer.text()).toContain('固定试玩回复')
   expect(drawer.text()).not.toContain('交换观察')
   await drawer.get('section button').trigger('click')
   expect(drawer.text()).toContain('先检查记录')

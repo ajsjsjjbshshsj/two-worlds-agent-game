@@ -163,7 +163,8 @@ def verify_demo_shot(panel, shot):
     expect(panel).to_have_count(0)
     assert element.evaluate("video => video.paused && !video.hasAttribute('src')")
     print(
-        f"Demo candidate {shot}: decoded, timed caption, {'ended' if natural else 'skipped'}, released"
+        f"Demo candidate {shot} ({cue}): decoded, timed caption, "
+        f"{'ended' if natural else 'skipped'}, released"
     )
 
 
@@ -175,6 +176,19 @@ def play_cinematics(root, api, ui, console):
             for story in ("starline", "lighthouse")
             for version in ("1.0.0", "1.2.0")
         }
+    with httpx.Client(base_url=ui, trust_env=False) as http:
+        manifest = http.get("/manifest.webmanifest").raise_for_status()
+        assert (
+            manifest.headers["content-type"].split(";", 1)[0]
+            == "application/manifest+json"
+        )
+        assert manifest.json()["name"] == "TwoWorlds"
+        head = http.head("/manifest.webmanifest").raise_for_status()
+        assert (
+            head.headers["content-type"] == manifest.headers["content-type"]
+            and not head.content
+        )
+        assert 'rel="manifest"' in http.get("/").raise_for_status().text
 
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
@@ -182,8 +196,18 @@ def play_cinematics(root, api, ui, console):
         b = browser.new_context().new_page()
         pages = (a, b)
         audio_requests = []
+        lighthouse_failures = []
         for page in pages:
             page.add_init_script(OBSERVE)
+            page.on(
+                "requestfailed",
+                lambda request: (
+                    lighthouse_failures.append(request.failure)
+                    if request.resource_type == "media"
+                    and "lighthouse-study.webm" in request.url
+                    else None
+                ),
+            )
             page.on(
                 "request",
                 lambda request: (
@@ -222,13 +246,25 @@ def play_cinematics(root, api, ui, console):
         )
         open_story(pages, "跨时灯塔", from_game=True)
         lighthouse = a.url
+        npc = a.locator(".npc-drawer")
+        npc.get_by_text("询问潮汐记录员", exact=True).click()
+        expect(npc.get_by_role("textbox", name="你的问题")).to_be_visible()
+        expect(a.locator('form[data-kind="talk"]')).to_have_count(0)
+        npc.get_by_role("button", name="查看场景提示").click()
+        expect(npc.get_by_text("提示 1", exact=False)).to_be_visible()
+        expect(npc.get_by_text("提示 2", exact=False)).to_have_count(0)
+        npc.get_by_role("button", name="查看下一条提示").click()
+        expect(npc.get_by_text("提示 2", exact=False)).to_be_visible()
+        npc.get_by_text("询问潮汐记录员", exact=True).click()
         play_tide(
             root,
             api,
             ui,
             open_game=lambda *_args, **_kwargs: nullcontext((pages, version)),
             endings=("guide_now",),
-            decorate=lambda *args: decorate(*args, verify=verify_demo_shot),
+            decorate=lambda *args: decorate(
+                *args, verify=verify_demo_shot, both_dynamic=True
+            ),
             rejected=rejected,
         )
         a.get_by_role("link", name="返回书架", exact=False).click()
@@ -255,6 +291,10 @@ def play_cinematics(root, api, ui, console):
             "guide_now_voice",
             "departure_horn",
         }
+        assert all(error == "net::ERR_ABORTED" for error in lighthouse_failures), (
+            lighthouse_failures
+        )
+        print(f"Demo lighthouse-study network cancellations: {lighthouse_failures}")
         browser.close()
     print(
         "Demo cinematics: UI registration, shared room, both 1.2.0 scripts and all four candidates passed"
