@@ -50,14 +50,8 @@ export function cutsceneMedia(snapshot: GameSnapshot, job: CutsceneJob): Cutscen
   const cue = snapshot.presentation.cues.find((entry) => entry.id === job.cue_id)
   if (!cue) return null
   const candidate = cinematicCandidate(cinematicShot(job))
-  if (candidate) {
-    const audio = cue.assets.find(
-      (asset) =>
-        (asset.kind === 'sfx' || asset.kind === 'narration') &&
-        !snapshot.presentation.operation_sfx?.includes(asset.asset_id),
-    )
-    return { ...candidate, audio, audioInStill: false }
-  }
+  // R4.2 candidates are silent. A projected cue can declare unproduced audio.
+  if (candidate) return { ...candidate, audioInStill: false }
   const poster =
     cue.assets.find((asset) => asset.kind === 'image') ?? snapshot.presentation.background
   if (job.script_id === 'lighthouse') {

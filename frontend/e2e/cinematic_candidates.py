@@ -1,6 +1,7 @@
 """Exercise candidate decoding and cancellation in Chromium with HTTP/WS fixtures."""
 
 from copy import deepcopy
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "frontend/src/3d/assets/cinematics"
+SCRIPTS = ROOT / "backend/src/twoworlds/content/scripts"
 SHOTS = (
     (
         "rail_join",
@@ -51,6 +53,32 @@ SHOTS = (
 )
 
 
+def projected_cue(script, scene, role, cue_id):
+    """Use the real 1.2.0 cue assets in the otherwise synthetic snapshot."""
+    definition = json.loads((SCRIPTS / script / "1.2.0.json").read_text("utf-8"))
+    (role_scene,) = (
+        entry
+        for entry in definition["presentation"]
+        if entry["scene_id"] == scene and entry["role"] == role
+    )
+    (cue,) = (entry for entry in role_scene["cues"] if entry["id"] == cue_id)
+    assets = {entry["id"]: entry for entry in definition["media"]}
+    assert cue["asset_ids"], cue_id
+    return dict(
+        id=cue_id,
+        alt_text=cue["alt_text"],
+        assets=[
+            dict(
+                asset_id=asset_id,
+                kind=assets[asset_id]["kind"],
+                alt_text=assets[asset_id]["alt_text"],
+                transcript=assets[asset_id].get("transcript"),
+            )
+            for asset_id in cue["asset_ids"]
+        ],
+    )
+
+
 def frame_sample(page):
     return page.evaluate("""async () => {
       const times = []
@@ -83,6 +111,16 @@ def exercise(
     page.route("**/api/saves/save_one", lambda route: route.fulfill(json=save))
     alternate = {**save, "id": "save_other", "role": "b" if role == "a" else "a"}
     page.route("**/api/saves/save_other", lambda route: route.fulfill(json=alternate))
+    presentation_cue = projected_cue(script, scene, role, cue)
+    audio_requests = []
+
+    def missing_audio(route):
+        audio_requests.append(urlsplit(route.request.url).path)
+        route.fulfill(status=503, json={"error": {"code": "CONTENT_UNAVAILABLE"}})
+
+    for asset in presentation_cue["assets"]:
+        if asset["kind"] != "image":
+            page.route(f"**/api/saves/*/media/{asset['asset_id']}", missing_audio)
     sockets = []
 
     def connect(ws):
@@ -177,9 +215,7 @@ def exercise(
     confirm.update(
         version=save["version"] + 1, scene_id=scene, completed=scene == "completed"
     )
-    confirm["presentation"]["cues"] = [
-        {"id": cue, "alt_text": "共同剧情", "assets": []}
-    ]
+    confirm["presentation"]["cues"] = [presentation_cue]
     confirm["public"]["recap"]["milestones"] = [
         dict(
             version=confirm["version"],
@@ -197,6 +233,8 @@ def exercise(
     sockets[-1].send(json.dumps({"type": "snapshot", "save": confirm}))
     expect(cutscene).to_have_attribute("data-cutscene", cue)
     video = cutscene.locator("video")
+    sound_button = cutscene.get_by_role("button", name="播放演出声音")
+    sound_error = cutscene.get_by_text("演出声音暂不可用。")
     if mode in {"reduce", "fetch-error", "decode-error"}:
         image = cutscene.locator("img")
         image.evaluate("img => img.decode()")
@@ -206,6 +244,9 @@ def exercise(
         ]
         expect(cutscene.locator("[data-cutscene-caption]")).not_to_be_empty()
         expect(video).to_have_count(0)
+        expect(sound_button).to_have_count(0)
+        expect(sound_error).to_have_count(0)
+        assert not audio_requests, audio_requests
         if mode == "reduce":
             assert not any(url.endswith((".mp4", ".webm")) for url in media)
         else:
@@ -220,6 +261,9 @@ def exercise(
         "video => new Promise(resolve => video.requestVideoFrameCallback(resolve))"
     )
     first_frame_ms = (perf_counter() - delivered) * 1000
+    expect(sound_button).to_have_count(0)
+    expect(sound_error).to_have_count(0)
+    assert not audio_requests, audio_requests
     assert video.evaluate("v => [v.videoWidth, v.videoHeight]") == [1280, 720]
     filename = video.evaluate("v => new URL(v.currentSrc).pathname.split('/').at(-1)")
     assert filename in {f"{name}.mp4", f"{name}.webm"}
@@ -235,11 +279,15 @@ def exercise(
         expect(cutscene).to_have_count(0)
         page.context.set_offline(False)
         page.evaluate("window.dispatchEvent(new Event('online'))")
-    elif mode == "switch":
-        page.goto(f"{base}/saves/save_other")
-        expect(card).to_have_attribute("data-role", alternate["role"])
-    elif mode == "leave":
-        page.goto(base)
+    elif mode in {"switch", "leave"}:
+        path = "/saves/save_other" if mode == "switch" else "/"
+        # Keep the document alive so the test can inspect the old element.
+        page.evaluate(
+            "path => document.querySelector('#app').__vue_app__.config.globalProperties.$router.push(path)",
+            path,
+        )
+        if mode == "switch":
+            expect(card).to_have_attribute("data-role", alternate["role"])
     else:
         during = frame_sample(page)
         heap_during = cdp.send("Runtime.getHeapUsage")["usedSize"]
@@ -277,8 +325,8 @@ def exercise(
         else:
             cutscene.get_by_role("button", name="跳过演出").click()
     expect(cutscene).to_have_count(0)
-    if mode not in {"switch", "leave"}:
-        assert decoded.evaluate("video => video.paused && !video.hasAttribute('src')")
+    assert not audio_requests, audio_requests
+    assert decoded.evaluate("video => video.paused && !video.hasAttribute('src')")
     after = frame_sample(page) if mode == "play" else None
     heap_after = cdp.send("Runtime.getHeapUsage")["usedSize"]
     transferred = sum(media_bytes)
@@ -287,6 +335,7 @@ def exercise(
     expect(cutscene).to_have_count(0)
     if mode != "play":
         return None
+    encoded = (ASSETS / filename).read_bytes()
     return dict(
         shot=name,
         role=role,
@@ -294,7 +343,11 @@ def exercise(
         ready_ms=round(ready_ms, 1),
         first_decoded_frame_ms=round(first_frame_ms, 1),
         encoded_file=filename,
-        encoded_bytes=(ASSETS / filename).stat().st_size,
+        encoded_bytes=len(encoded),
+        encoded_sha256=sha256(encoded).hexdigest(),
+        decoded_dimensions=[1280, 720],
+        cue_assets=[asset["asset_id"] for asset in presentation_cue["assets"]],
+        audio_requests=audio_requests,
         media_transfer_bytes=transferred,
         js_heap_bytes=[heap_before, heap_during, heap_after],
         quality=quality,
@@ -310,13 +363,12 @@ def main():
     out = Path(os.environ.get("CINEMATIC_EVIDENCE", ROOT / "work/r42-browser"))
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
-        launch = (
-            {"executable_path": os.environ["CHROMIUM_PATH"]}
-            if os.environ.get("CHROMIUM_PATH")
-            else {}
+        channel = os.environ.get("CINEMATIC_BROWSER_CHANNEL")
+        browser = p.chromium.launch(
+            channel=channel, executable_path=os.environ.get("CHROMIUM_PATH")
         )
-        browser = p.chromium.launch(**launch)
         samples = []
+        lifecycle = []
         for i, shot in enumerate(SHOTS):
             for role in ("a", "b"):
                 width, height = ((1440, 900), (1280, 800), (430, 932), (390, 844))[
@@ -343,14 +395,17 @@ def main():
             "switch",
             "leave",
         ):
-            print(f"Chromium lifecycle: {mode}", flush=True)
-            with browser.new_context(
-                viewport={"width": 390, "height": 844},
-                reduced_motion="reduce" if mode == "reduce" else "no-preference",
-            ) as context:
-                exercise(context.new_page(), base, SHOTS[0], "a", mode=mode)
-        with browser.new_context(viewport={"width": 390, "height": 844}) as context:
-            samples.append(exercise(context.new_page(), base, SHOTS[0], "b", vp9=True))
+            print(f"Chromium lifecycle: {mode} (four shots)", flush=True)
+            for shot in SHOTS:
+                with browser.new_context(
+                    viewport={"width": 390, "height": 844},
+                    reduced_motion="reduce" if mode == "reduce" else "no-preference",
+                ) as context:
+                    exercise(context.new_page(), base, shot, "a", mode=mode)
+                    lifecycle.append(dict(shot=shot[0], mode=mode))
+        for shot in SHOTS:
+            with browser.new_context(viewport={"width": 390, "height": 844}) as context:
+                samples.append(exercise(context.new_page(), base, shot, "b", vp9=True))
         if os.environ.get("CINEMATIC_3D_MATRIX") == "1":
             for quality in ("pc-high", "pc-standard", "mobile-standard", "mobile-low"):
                 for role in ("a", "b"):
@@ -371,12 +426,21 @@ def main():
                             )
                         )
         (out / "chromium-samples.json").write_text(
-            json.dumps({"browser": browser.version, "samples": samples}, indent=2)
+            json.dumps(
+                dict(
+                    channel=channel or "chromium",
+                    browser=browser.version,
+                    lifecycle=lifecycle,
+                    samples=samples,
+                ),
+                indent=2,
+            )
             + "\n",
             encoding="utf-8",
         )
         print(
-            f"Chromium {browser.version}: {len(samples)} decoded runs and 6 lifecycle cases"
+            f"{channel or 'Chromium'} {browser.version}: {len(samples)} decoded runs and "
+            f"{len(lifecycle)} lifecycle cases"
         )
 
 
