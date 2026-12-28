@@ -2,16 +2,16 @@ import vue from '@vitejs/plugin-vue'
 import { defineConfig, type Plugin } from 'vitest/config'
 import { safePwa } from './pwa/build'
 
-function disableUnsignedScenePlates(): Plugin {
-  const stub = '\0scene-plate-files-disabled'
+function disableCandidateModule(moduleName: string, exports: string): Plugin {
+  const stub = '\0' + moduleName + '-disabled'
   return {
-    name: 'disable-unsigned-scene-plates',
+    name: 'disable-' + moduleName,
     enforce: 'pre',
     resolveId(source) {
-      if (source.includes('scene-plate-files')) return stub
+      if (source === './' + moduleName) return stub
     },
     load(id) {
-      if (id === stub) return 'export function plate(){ return null }'
+      if (id === stub) return exports
     },
   }
 }
@@ -21,7 +21,13 @@ export default defineConfig(({ command }) => ({
     vue(),
     safePwa(),
     command === 'build' && process.env.VITE_SCENE_CANDIDATES !== '1'
-      ? disableUnsignedScenePlates()
+      ? disableCandidateModule('scene-plate-files', 'export function plate(){ return null }')
+      : null,
+    process.env.VITE_CINEMATIC_CANDIDATES !== '1'
+      ? disableCandidateModule(
+          'cinematic-candidates',
+          'export function cinematicCandidate(){ return null }',
+        )
       : null,
   ],
   test: {

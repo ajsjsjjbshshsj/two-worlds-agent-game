@@ -423,6 +423,17 @@ def _actions(
                 ),
             )
         )
+    actions.append(
+        ActionView(
+            id="talk",
+            kind="talk",
+            parameters=(
+                ParameterView(
+                    id="question", value_type="string", choices=(), max_length=1000
+                ),
+            ),
+        )
+    )
     return tuple(sorted(actions, key=lambda action: action.id))
 
 

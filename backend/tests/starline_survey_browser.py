@@ -102,7 +102,9 @@ def play_live(root, api, ui, *, lose_install_response=False):
         )
 
 
-def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=None):
+def exercise_survey(
+    pages, both_see, *, live=False, recovery_db=None, install=None, installed=None
+):
     station, train = pages
     a = station.get_by_role("region", name="断轨定位")
     b = train.get_by_role("region", name="断轨定位")
@@ -431,6 +433,8 @@ def exercise_survey(pages, both_see, *, live=False, recovery_db=None, install=No
     else:
         press(a, "安装已发布导轨")
     see(23)
+    if installed:
+        installed(pages)
     if live:
         phase("installed")
         assert all(

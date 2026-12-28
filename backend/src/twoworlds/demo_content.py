@@ -31,7 +31,12 @@ from twoworlds.content.publication import (
 
 MANIFEST = "manifest.json"
 MARKER = "LOCAL DEMO ONLY - SYNTHETIC TEST-ONLY - NOT FORMAL PUBLICATION"
-STORIES = (("lighthouse", "1.0.0"), ("starline", "1.0.0"), ("starline", "1.2.0"))
+STORIES = (
+    ("lighthouse", "1.0.0"),
+    ("lighthouse", "1.2.0"),
+    ("starline", "1.0.0"),
+    ("starline", "1.2.0"),
+)
 
 
 class DemoContentError(ValueError):

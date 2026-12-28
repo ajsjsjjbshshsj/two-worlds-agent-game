@@ -46,13 +46,30 @@ OBSERVE = """(() => {
 })();"""
 
 
-def decorate(pages, both_see, ending, api):
+def verify_candidate_shot(panel, expected):
+    video = panel.locator("video")
+    expect(video).to_have_count(1)
+    video.evaluate(
+        "video => new Promise(resolve => video.requestVideoFrameCallback(resolve))"
+    )
+    assert video.evaluate("v => [v.videoWidth, v.videoHeight]") == [1280, 720]
+    source = urlparse(video.evaluate("v => v.currentSrc")).path.rsplit("/", 1)[-1]
+    assert source in {f"{expected}.mp4", f"{expected}.webm"}, source
+    panel.get_by_role("button", name="跳过演出").click()
+    expect(panel).to_have_count(0)
+
+
+def decorate(
+    pages, both_see, ending, api, *, verify=verify_candidate_shot, both_dynamic=False
+):
     a, b = pages
     saved = a.url
     save_id = urlparse(saved).path.rsplit("/", 1)[1]
     ending_seen = False
     checked = set()
+    candidates = os.environ.get("VITE_CINEMATIC_CANDIDATES") == "1"
     video_url = "**/lighthouse-study.webm*"
+    injected_failures = []
 
     def hold_reads(active):
         for page in pages:
@@ -63,7 +80,8 @@ def decorate(pages, both_see, ending, api):
 
     for page in pages:
         page.emulate_media(reduced_motion="no-preference")
-    b.emulate_media(reduced_motion="reduce")
+    if not both_dynamic:
+        b.emulate_media(reduced_motion="reduce")
     hold_reads(True)
 
     def shot(page, identifier):
@@ -104,10 +122,15 @@ def decorate(pages, both_see, ending, api):
         if version == 11:
             keeper = shot(a, "a_signal_locked")
             observer = shot(b, "b_signal_locked")
-            expect(observer.locator("video")).to_have_count(0)
-            expect(observer.get_by_role("img")).to_be_visible()
-            dismiss(observer)
-            if ending == "guide_now":
+            if both_dynamic:
+                verify(observer, "signal_lock")
+            else:
+                expect(observer.locator("video")).to_have_count(0)
+                expect(observer.get_by_role("img")).to_be_visible()
+                dismiss(observer)
+            if candidates:
+                verify(keeper, "signal_lock")
+            elif ending == "guide_now":
                 a.wait_for_function(
                     "cutsceneCheck.captions.includes('灯塔与观测端已建立联络。') && "
                     "cutsceneCheck.captions.includes('可继续与搭档协作。')",
@@ -149,17 +172,50 @@ def decorate(pages, both_see, ending, api):
             dismiss(shot(b, "l05_scan_b"))
             dismiss(shot(b, "l05_verify_b"))
             b.emulate_media(reduced_motion="no-preference")
-            b.route(video_url, lambda route: route.abort())
+            if not both_dynamic:
+                b.on(
+                    "requestfailed",
+                    lambda request: (
+                        injected_failures.append(request.failure)
+                        if request.resource_type == "media"
+                        and "lighthouse-study.webm" in request.url
+                        else None
+                    ),
+                )
+                b.route(video_url, lambda route: route.abort())
             a.evaluate("cutsceneCheck.pauseFor = 'a_decision_ambience'")
         if version == 26:
             a.wait_for_function("cutsceneCheck.playing === 1", polling=50)
             keeper = shot(a, "a_decision_ambience")
             observer = shot(b, "b_decision_ambience")
-            expect(
-                observer.get_by_text("视频暂不可用，已显示静态画面。")
-            ).to_be_visible()
-            dismiss(observer)
-            b.unroute(video_url)
+            if both_dynamic:
+                video = observer.locator("video")
+                expect(video).to_have_count(1)
+                assert (
+                    video.evaluate("""video => new Promise((resolve, reject) => {
+                        const timer = setTimeout(() => reject(new Error('no decoded study frame')), 5000);
+                        video.requestVideoFrameCallback(() => {
+                            clearTimeout(timer);
+                            resolve(video.videoWidth);
+                        });
+                    })""")
+                    > 0
+                )
+                assert urlparse(
+                    video.evaluate("video => video.currentSrc")
+                ).path.endswith("/lighthouse-study.webm")
+                observer.get_by_role("button", name="跳过演出").click()
+                expect(observer).to_have_count(0)
+                print(
+                    "Lighthouse B decision: lighthouse-study.webm decoded and skipped"
+                )
+            else:
+                expect(
+                    observer.get_by_text("视频暂不可用，已显示静态画面。")
+                ).to_be_visible()
+                assert "net::ERR_FAILED" in injected_failures, injected_failures
+                dismiss(observer)
+                b.unroute(video_url)
             hold_reads(False)
             if ending == "guide_now":
                 a.context.set_offline(True)
@@ -185,8 +241,12 @@ def decorate(pages, both_see, ending, api):
                 expect(
                     page.locator('[data-performance="lighthouse-ending"]')
                 ).to_have_count(0)
-                expect(panel.get_by_role("img")).to_be_visible()
-                if role == "a":
+                if candidates and ending == "guide_now":
+                    expect(panel.locator("video")).to_have_count(1)
+                    verify(panel, "guide_ship")
+                else:
+                    expect(panel.get_by_role("img")).to_be_visible()
+                if role == "a" and not (candidates and ending == "guide_now"):
                     page.evaluate(
                         "cutsceneCheck.lastVideo.dispatchEvent(new Event('ended'))"
                     )

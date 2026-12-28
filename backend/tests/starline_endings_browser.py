@@ -21,6 +21,7 @@ from tests.lighthouse_signal_browser import (
     serve,
     show_game_section,
 )
+from tests.lighthouse_cutscene_browser import OBSERVE, verify_candidate_shot
 from tests.starline_survey_browser import exercise_survey
 from twoworlds.storage.sqlite import SQLiteRepository
 
@@ -104,7 +105,7 @@ def go_offline(page):
     ).to_be_visible()
 
 
-def finish(pages, both_see, ending, *, thorough, api):
+def finish(pages, both_see, ending, *, thorough, api, verify=verify_candidate_shot):
     station, train = pages
     labels = {"rescue_detour": "绕行救援", "return_station": "直接归站"}
     chosen = labels[ending]
@@ -258,6 +259,12 @@ def finish(pages, both_see, ending, *, thorough, api):
 
     both_see(version)
     summary = "绕行救援" if ending == "rescue_detour" else "直接归站"
+    if os.environ.get("VITE_CINEMATIC_CANDIDATES") == "1":
+        if ending == "return_station":
+            dismiss_rail_or_ending(pages, "homecoming", verify=verify)
+        else:
+            for page in pages:
+                expect(page.locator("[data-cutscene] video")).to_have_count(0)
     for page in pages:
         expect(page.locator('[data-test="save-entry"]')).to_have_attribute(
             "data-scene", "completed"
@@ -271,6 +278,7 @@ def finish(pages, both_see, ending, *, thorough, api):
         expect(page.locator("form.game-action")).to_have_count(0)
         page.reload()
         expect(page.get_by_text("已完成，共同结局已确认")).to_be_visible()
+        expect(page.locator("[data-cutscene]")).to_have_count(0)
         expect(
             page.locator("#pane-journal").get_by_text(summary, exact=False)
         ).to_be_visible()
@@ -303,14 +311,49 @@ def finish(pages, both_see, ending, *, thorough, api):
 FINISHED = []
 
 
+def dismiss_rail_or_ending(pages, shot, *, verify=verify_candidate_shot):
+    cue_ids = (
+        ("boarding_a_rail_connection", "boarding_b_station_ambience")
+        if shot == "rail_join"
+        else ("completed_a_return_station_a", "completed_b_return_station_b")
+    )
+    for page, cue in zip(pages, cue_ids, strict=True):
+        verify(page.locator(f'[data-cutscene="{cue}"]'), shot)
+
+
 def play(root, api, ui):
     finished = []
+    candidates = os.environ.get("VITE_CINEMATIC_CANDIDATES") == "1"
     for ending, thorough in (("rescue_detour", True), ("return_station", False)):
-        with game_pages(root, api, ui, "1.2.0", story="starline", mobile=True) as (
+        with game_pages(
+            root,
+            api,
+            ui,
+            "1.2.0",
+            story="starline",
+            mobile=True,
+            init_script=OBSERVE if candidates else None,
+        ) as (
             pages,
             both_see,
         ):
-            exercise_survey(pages, both_see)
+
+            def install(press):
+                for page in pages:
+                    page.evaluate(
+                        "window.cutsceneCheck.heldRead = location.pathname.replace('/saves/', '/api/saves/')"
+                    )
+                press()
+
+            def installed(views):
+                dismiss_rail_or_ending(views, "rail_join")
+                for page in views:
+                    page.evaluate("window.cutsceneCheck.heldRead = null")
+
+            if candidates:
+                exercise_survey(pages, both_see, install=install, installed=installed)
+            else:
+                exercise_survey(pages, both_see)
             finished.append(
                 (ending, *finish(pages, both_see, ending, thorough=thorough, api=api))
             )

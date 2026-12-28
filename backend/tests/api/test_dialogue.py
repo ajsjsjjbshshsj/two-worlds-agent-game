@@ -13,6 +13,7 @@ from tests.contracts.support import (
     lighthouse_to_decision,
     ok,
 )
+from twoworlds.application.dialogue import DEMO_ANSWER
 
 save_apps = lifecycle.save_apps
 save_repository_factory = lifecycle.save_repository_factory
@@ -40,8 +41,7 @@ def test_talk_is_private_demo_dialogue_without_touching_game_facts(world):
     )
     assert result["personal"]["dialogue"][0]["mode"] == "demo"
     assert result["personal"]["dialogue"][0]["question"].startswith(marker)
-    assert isinstance(result["personal"]["dialogue"][0]["answer"], str)
-    assert result["personal"]["dialogue"][0]["answer"]
+    assert result["personal"]["dialogue"][0]["answer"] == DEMO_ANSWER
     other = game.read(b, save)
     assert other["personal"]["dialogue"] == []
     assert marker not in json.dumps(other, ensure_ascii=False)
@@ -67,6 +67,31 @@ def test_talk_is_private_demo_dialogue_without_touching_game_facts(world):
     assert len(stored.dialogues) == 1
     assert stored.dialogues[0].role == "a"
     assert stored.dialogues[0].mode == "demo"
+
+
+def test_talk_action_and_hints_follow_the_projected_scene(world):
+    game, a, b, _, save, _ = world
+
+    def npc_projection(view):
+        talk = [
+            action for action in view["available_actions"] if action["kind"] == "talk"
+        ]
+        assert len(talk) == 1 and talk[0]["id"] == "talk"
+        assert talk[0]["parameters"][0]["id"] == "question"
+        assert talk[0]["parameters"][0]["max_length"] == 1000
+        npc = view["personal"]["npc_view"]
+        assert npc["name"] == "潮汐记录员" and npc["can_talk"]
+        assert [hint["level"] for hint in npc["hints"]] == [1, 2, 3]
+        return npc["hints"]
+
+    calibration = npc_projection(game.read(a, save))
+    assert npc_projection(game.read(b, save)) == calibration
+    save = lighthouse_to_decision(game, a, b, save)
+    assert npc_projection(game.read(a, save)) != calibration
+    save = game.accept(a, save, "vote_ending", {"choice": "guide_now"})
+    save = game.accept(b, save, "vote_ending", {"choice": "guide_now"})
+    assert game.read(a, save)["available_actions"] == []
+    assert not game.read(b, save)["personal"]["npc_view"]["can_talk"]
 
 
 def test_talk_after_completion_is_rejected_like_other_new_commands(world):
@@ -180,9 +205,9 @@ def test_voice_capability_is_disabled_for_members_and_hidden_from_outsiders(worl
 
 
 def test_unimplemented_ai_mode_is_rejected_at_assembly(tmp_path):
+    from tests.identity_support import TEST_SECRET, FakeEmailSender
     from twoworlds.api.app import create_app
     from twoworlds.storage.sqlite import SQLiteRepository
-    from tests.identity_support import TEST_SECRET, FakeEmailSender
 
     repo = SQLiteRepository(tmp_path / "mode.sqlite")
     try:

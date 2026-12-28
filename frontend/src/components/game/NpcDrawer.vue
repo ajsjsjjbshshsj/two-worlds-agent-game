@@ -22,7 +22,7 @@ function ask() {
     <dl v-if="dialogue.length" aria-live="polite">
       <template v-for="(turn, index) in dialogue" :key="index">
         <dt>{{ turn.question }}</dt>
-        <dd>{{ turn.answer }}</dd>
+        <dd><small v-if="turn.mode === 'demo'">固定试玩回复 · </small>{{ turn.answer }}</dd>
       </template>
     </dl>
     <form v-if="npc.can_talk" @submit.prevent="ask">

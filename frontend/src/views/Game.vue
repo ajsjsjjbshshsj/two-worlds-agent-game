@@ -25,7 +25,6 @@ import { allowStationDownload, type SceneNavigator } from '../3d/core/quality'
 import { useGameStore } from '../stores/game'
 import { useIdentityStore } from '../stores/identity'
 import { roleName, sceneLabel, storyTitle } from '../components/game/story-labels'
-const demo = import.meta.env.VITE_DEMO_MODE === 'true'
 const GameCutscenes = defineAsyncComponent(() => import('../3d/cutscenes/GameCutscenes.vue'))
 const StationPreview =
   import.meta.env.DEV || import.meta.env.VITE_STARLINE_3D === '1'
@@ -188,14 +187,29 @@ function discardOriginal() {
         </p>
         <p class="notice">
           {{ game.snapshot.completed ? '已完成，共同结局已确认' : '仅在服务端确认后改变世界' }}
-          <template v-if="demo">
-            · T11.2 原型 · 支持音频与字幕，正式素材与完整演出待后续。</template
-          >
         </p>
         <RouterLink class="action-link" :to="'/pairs/' + game.snapshot.pair_id + '/library'"
           >返回书架 →</RouterLink
         >
       </section>
+      <NpcDrawer
+        v-if="game.snapshot.personal.npc"
+        :key="
+          [
+            identity.sessionGeneration,
+            game.snapshot.id,
+            game.snapshot.role,
+            game.snapshot.scene_id,
+          ].join('/')
+        "
+        :npc="{
+          ...game.snapshot.personal.npc,
+          can_talk: game.snapshot.available_actions.some((action) => action.kind === 'talk'),
+        }"
+        :dialogue="game.snapshot.personal.dialogue"
+        :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
+        @question="(question) => withFeedback(() => game.submitTalk(question))"
+      />
       <StationPreview
         v-if="
           StationPreview &&
@@ -278,7 +292,7 @@ function discardOriginal() {
             id="game-actions"
             tabindex="-1"
             v-if="!game.snapshot.completed"
-            :actions="game.snapshot.available_actions"
+            :actions="game.snapshot.available_actions.filter((action) => action.kind !== 'talk')"
             :busy="game.busy"
             :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
             @command="(command, args) => withFeedback(() => game.submit(command, args))"
@@ -308,21 +322,6 @@ function discardOriginal() {
             <p v-for="e in game.snapshot.public.events" :key="e.ordinal">{{ e.text }}</p>
             <h2 v-if="game.snapshot.completed">共同回顾</h2>
             <p>{{ game.snapshot.public.recap.summary }}</p>
-            <NpcDrawer
-              v-if="game.snapshot.personal.npc"
-              :key="
-                [
-                  identity.sessionGeneration,
-                  game.snapshot.id,
-                  game.snapshot.role,
-                  game.snapshot.scene_id,
-                ].join('/')
-              "
-              :npc="game.snapshot.personal.npc"
-              :dialogue="game.snapshot.personal.dialogue"
-              :disabled="offline || !game.canAct || game.busy || game.loading || !!game.pending"
-              @question="(question) => withFeedback(() => game.submitTalk(question))"
-            />
           </section>
         </div>
       </div>

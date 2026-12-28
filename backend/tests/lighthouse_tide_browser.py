@@ -18,9 +18,19 @@ def button(page, label):
     page.get_by_role("button", name=label, exact=True).click()
 
 
-def play(root, api, ui, *, decorate=None, init_script=None, rejected=None):
-    for ending in ("guide_now", "wait_tide"):
-        with game_pages(
+def play(
+    root,
+    api,
+    ui,
+    *,
+    decorate=None,
+    init_script=None,
+    rejected=None,
+    open_game=game_pages,
+    endings=("guide_now", "wait_tide"),
+):
+    for ending in endings:
+        with open_game(
             root, api, ui, "1.2.0", mobile=True, init_script=init_script
         ) as (pages, both_see):
             a, b = pages

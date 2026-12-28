@@ -1,0 +1,549 @@
+{
+  "browser": "151.0.7922.34",
+  "samples": [
+    {
+      "shot": "rail_join",
+      "role": "a",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "ready_ms": 338.3,
+      "first_decoded_frame_ms": 59.4,
+      "encoded_file": "rail_join.mp4",
+      "encoded_bytes": 2213760,
+      "media_transfer_bytes": 2213760,
+      "js_heap_bytes": [
+        8081320,
+        7741652,
+        8103360
+      ],
+      "quality": null,
+      "raf_before": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 16.799999999999727,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "rail_join",
+      "role": "b",
+      "viewport": {
+        "width": 430,
+        "height": 932
+      },
+      "ready_ms": 406.1,
+      "first_decoded_frame_ms": 53.4,
+      "encoded_file": "rail_join.mp4",
+      "encoded_bytes": 2213760,
+      "media_transfer_bytes": 2213760,
+      "js_heap_bytes": [
+        8136660,
+        7817676,
+        8171232
+      ],
+      "quality": null,
+      "raf_before": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 16.700000000000273,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "homecoming",
+      "role": "a",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "ready_ms": 353.9,
+      "first_decoded_frame_ms": 54.2,
+      "encoded_file": "homecoming.mp4",
+      "encoded_bytes": 1923832,
+      "media_transfer_bytes": 1923832,
+      "js_heap_bytes": [
+        8095632,
+        7823620,
+        8183120
+      ],
+      "quality": null,
+      "raf_before": {
+        "p95_ms": 16.80000000000001,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 16.799999999999955,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 16.700000000000273,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "homecoming",
+      "role": "b",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "ready_ms": 365.4,
+      "first_decoded_frame_ms": 52.9,
+      "encoded_file": "homecoming.mp4",
+      "encoded_bytes": 1923832,
+      "media_transfer_bytes": 1923832,
+      "js_heap_bytes": [
+        8264156,
+        7861000,
+        8219960
+      ],
+      "quality": null,
+      "raf_before": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 16.799999999999955,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 16.700000000000273,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "signal_lock",
+      "role": "a",
+      "viewport": {
+        "width": 430,
+        "height": 932
+      },
+      "ready_ms": 314.5,
+      "first_decoded_frame_ms": 29.6,
+      "encoded_file": "signal_lock.mp4",
+      "encoded_bytes": 494723,
+      "media_transfer_bytes": 494723,
+      "js_heap_bytes": [
+        8095744,
+        7746120,
+        8104880
+      ],
+      "quality": null,
+      "raf_before": {
+        "p95_ms": 16.80000000000001,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 16.700000000000273,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "signal_lock",
+      "role": "b",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "ready_ms": 292.9,
+      "first_decoded_frame_ms": 33.4,
+      "encoded_file": "signal_lock.mp4",
+      "encoded_bytes": 494723,
+      "media_transfer_bytes": 494723,
+      "js_heap_bytes": [
+        8070092,
+        7720804,
+        8072916
+      ],
+      "quality": null,
+      "raf_before": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 16.799999999999955,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "guide_ship",
+      "role": "a",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "ready_ms": 283.5,
+      "first_decoded_frame_ms": 30.9,
+      "encoded_file": "guide_ship.mp4",
+      "encoded_bytes": 839583,
+      "media_transfer_bytes": 839583,
+      "js_heap_bytes": [
+        8105036,
+        7760704,
+        8112828
+      ],
+      "quality": null,
+      "raf_before": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 16.700000000000273,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "guide_ship",
+      "role": "b",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "ready_ms": 267.7,
+      "first_decoded_frame_ms": 64.3,
+      "encoded_file": "guide_ship.mp4",
+      "encoded_bytes": 839583,
+      "media_transfer_bytes": 839583,
+      "js_heap_bytes": [
+        8075968,
+        7770208,
+        8119328
+      ],
+      "quality": null,
+      "raf_before": {
+        "p95_ms": 16.799999999999955,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "rail_join",
+      "role": "b",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "ready_ms": 329.8,
+      "first_decoded_frame_ms": 65.7,
+      "encoded_file": "rail_join.webm",
+      "encoded_bytes": 1775141,
+      "media_transfer_bytes": 1775141,
+      "js_heap_bytes": [
+        8164612,
+        7849560,
+        8163352
+      ],
+      "quality": null,
+      "raf_before": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "rail_join",
+      "role": "a",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "ready_ms": 897.5,
+      "first_decoded_frame_ms": 512.0,
+      "encoded_file": "rail_join.mp4",
+      "encoded_bytes": 2213760,
+      "media_transfer_bytes": 2213760,
+      "js_heap_bytes": [
+        12842180,
+        10369516,
+        12193036
+      ],
+      "quality": "pc-high",
+      "raf_before": {
+        "p95_ms": 50.100000000000136,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 50.100000000000364,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 66.69999999999982,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "rail_join",
+      "role": "b",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "ready_ms": 784.3,
+      "first_decoded_frame_ms": 654.2,
+      "encoded_file": "rail_join.mp4",
+      "encoded_bytes": 2213760,
+      "media_transfer_bytes": 2213760,
+      "js_heap_bytes": [
+        12719860,
+        10261544,
+        11773168
+      ],
+      "quality": "pc-high",
+      "raf_before": {
+        "p95_ms": 66.70000000000027,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 66.70000000000073,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 66.70000000000073,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "rail_join",
+      "role": "a",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "ready_ms": 714.9,
+      "first_decoded_frame_ms": 310.3,
+      "encoded_file": "rail_join.mp4",
+      "encoded_bytes": 2213760,
+      "media_transfer_bytes": 2213760,
+      "js_heap_bytes": [
+        12888416,
+        10888040,
+        13164920
+      ],
+      "quality": "pc-standard",
+      "raf_before": {
+        "p95_ms": 33.39999999999998,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 33.40000000000009,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 33.400000000000546,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "rail_join",
+      "role": "b",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "ready_ms": 772.4,
+      "first_decoded_frame_ms": 381.6,
+      "encoded_file": "rail_join.mp4",
+      "encoded_bytes": 2213760,
+      "media_transfer_bytes": 2213760,
+      "js_heap_bytes": [
+        12564320,
+        10251076,
+        11891572
+      ],
+      "quality": "pc-standard",
+      "raf_before": {
+        "p95_ms": 50,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 50,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 49.899999999999636,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "rail_join",
+      "role": "a",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "ready_ms": 684.3,
+      "first_decoded_frame_ms": 147.0,
+      "encoded_file": "rail_join.mp4",
+      "encoded_bytes": 2213760,
+      "media_transfer_bytes": 2213760,
+      "js_heap_bytes": [
+        12705864,
+        9508504,
+        11179340
+      ],
+      "quality": "mobile-standard",
+      "raf_before": {
+        "p95_ms": 16.800000000000068,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 16.700000000000273,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "rail_join",
+      "role": "b",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "ready_ms": 642.5,
+      "first_decoded_frame_ms": 145.9,
+      "encoded_file": "rail_join.mp4",
+      "encoded_bytes": 2213760,
+      "media_transfer_bytes": 2213760,
+      "js_heap_bytes": [
+        12071344,
+        9573096,
+        10798364
+      ],
+      "quality": "mobile-standard",
+      "raf_before": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 16.799999999999955,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 16.799999999999727,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "rail_join",
+      "role": "a",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "ready_ms": 611.0,
+      "first_decoded_frame_ms": 80.7,
+      "encoded_file": "rail_join.mp4",
+      "encoded_bytes": 2213760,
+      "media_transfer_bytes": 2213760,
+      "js_heap_bytes": [
+        12005652,
+        9778540,
+        10937352
+      ],
+      "quality": "mobile-low",
+      "raf_before": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 16.700000000000273,
+        "samples": 24
+      },
+      "src_released": true
+    },
+    {
+      "shot": "rail_join",
+      "role": "b",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "ready_ms": 697.2,
+      "first_decoded_frame_ms": 99.2,
+      "encoded_file": "rail_join.mp4",
+      "encoded_bytes": 2213760,
+      "media_transfer_bytes": 2213760,
+      "js_heap_bytes": [
+        11600108,
+        9845464,
+        10726256
+      ],
+      "quality": "mobile-low",
+      "raf_before": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_during": {
+        "p95_ms": 16.700000000000045,
+        "samples": 24
+      },
+      "raf_after": {
+        "p95_ms": 16.700000000000273,
+        "samples": 24
+      },
+      "src_released": true
+    }
+  ]
+}

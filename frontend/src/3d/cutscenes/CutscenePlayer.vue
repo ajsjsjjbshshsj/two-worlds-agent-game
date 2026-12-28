@@ -184,9 +184,13 @@ onMounted(() => {
   props.playback.signal.addEventListener('abort', release, { once: true })
   if (still.value) showStill()
   else if (video.value && props.media.video) {
+    const preferred = props.media.video
+    const webm = props.media.compatVideo
+    const source =
+      webm && !video.value.canPlayType('video/mp4; codecs="avc1.64001f"') ? webm : preferred
     releaseVideo = playMedia(
       video.value,
-      props.media.video,
+      source,
       resources.signal,
       () => finish('completed'),
       () => {
@@ -224,7 +228,7 @@ onBeforeUnmount(() => {
     <img
       v-else
       :src="posterUrl || media.still"
-      :alt="media.title + '的静态画面'"
+      :alt="media.altText ?? media.title + '的静态画面'"
       @error="clearPoster"
     />
     <audio ref="audio" preload="none" />

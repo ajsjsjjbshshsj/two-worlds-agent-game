@@ -29,13 +29,14 @@ def test_generate_bundle_uses_real_rules_and_synthetic_approved_media(tmp_path):
     assert {item["id"] for item in manifest["stories"]} == {"lighthouse", "starline"}
     assert [(s["id"], s["version"], s["media"]) for s in manifest["stories"]] == [
         ("lighthouse", "1.0.0", 28),
+        ("lighthouse", "1.2.0", 28),
         ("starline", "1.0.0", 25),
         ("starline", "1.2.0", 25),
     ]
     registry = json.loads((root / "releases/registry.json").read_text("utf-8"))
     assert registry["format"] == "twoworlds-publications-v1"
     releases = list((root / "releases").glob("*/*/release.json"))
-    assert len(releases) == 3
+    assert len(releases) == 4
     for path in releases:
         release = json.loads(path.read_text("utf-8"))
         assert release["reviewed_by"] == "automated test fixture only"
@@ -50,7 +51,7 @@ def test_generate_bundle_uses_real_rules_and_synthetic_approved_media(tmp_path):
         assert content.catalog() == ()
 
 
-def test_demo_starline_versions_bind_their_own_rules_and_media(tmp_path):
+def test_demo_story_versions_bind_their_own_rules_and_media(tmp_path):
     root = tmp_path / "demo"
     generate_demo_content(root)
     store = PublicationStore(root / "releases")
@@ -58,10 +59,31 @@ def test_demo_starline_versions_bind_their_own_rules_and_media(tmp_path):
     survey = store.load("starline", "1.2.0")
     assert old.starline_s02 is old.starline_s03 is None
     assert survey.starline_s02 and survey.starline_s03
-    for asset in survey.media:
-        assert asset.path.startswith("starline/1.2.0/")
-        raw = store.read_media("starline", "1.2.0", asset.id)
-        assert raw.startswith(b"\x89PNG" if asset.kind == "image" else b"RIFF")
+    old_lighthouse = store.load("lighthouse", "1.0.0")
+    lighthouse = store.load("lighthouse", "1.2.0")
+    assert old_lighthouse.lighthouse_l03 is old_lighthouse.lighthouse_tide is None
+    assert lighthouse.lighthouse_l03 and lighthouse.lighthouse_tide
+    for story in (old, survey, old_lighthouse, lighthouse):
+        story_id, version = story.metadata.id, story.metadata.content_version
+        authored = json.loads(
+            (
+                ROOT
+                / f"backend/src/twoworlds/content/scripts/{story_id}/{version}.json"
+            ).read_text("utf-8")
+        )
+        demo = json.loads(
+            (root / f"scripts/{story_id}/{version}.json").read_text("utf-8")
+        )
+        assert {k: v for k, v in demo.items() if k != "media"} == {
+            k: v for k, v in authored.items() if k != "media"
+        }
+        assert {asset.id for asset in story.media} == {
+            item["id"] for item in authored["media"]
+        }
+        for asset in story.media:
+            assert asset.path.startswith(f"{story_id}/{version}/")
+            raw = store.read_media(story_id, version, asset.id)
+            assert raw.startswith(b"\x89PNG" if asset.kind == "image" else b"RIFF")
 
 
 def test_integrity_tamper_is_rejected(tmp_path):
@@ -98,14 +120,24 @@ def test_demo_server_loads_explicit_bundle_and_keeps_cookie_auth(tmp_path):
             "TWOWORLDS_ALLOWED_ORIGINS": "http://localhost:8080",
             "TWOWORLDS_EMAIL_MODE": "console",
             "TWOWORLDS_AI_MODE": "demo",
+            "TWOWORLDS_SHOW_UNRELEASED": "true",
             "TWOWORLDS_DEMO_PUBLICATION_ROOT": str(root / "releases"),
         }
     )
     with TestClient(app) as client:
         response = client.get("/api/scripts")
         assert response.status_code == 200
-        assert {item["id"] for item in response.json()} == {"lighthouse", "starline"}
-        assert {item["estimated_minutes"] for item in response.json()} == {10}
+        assert {(item["id"], item["content_version"]) for item in response.json()} == {
+            ("lighthouse", "1.0.0"),
+            ("lighthouse", "1.2.0"),
+            ("starline", "1.0.0"),
+            ("starline", "1.2.0"),
+        }
+        for item in response.json():
+            assert (
+                item["estimated_minutes"]
+                == {"1.0.0": 10, "1.2.0": 15}[item["content_version"]]
+            )
         assert client.get("/api/me").status_code == 401
 
 
@@ -136,5 +168,10 @@ def test_cli_generates_and_reports_test_only(tmp_path, capsys):
     assert MARKER in output
     assert all(
         label in output
-        for label in ("lighthouse 1.0.0", "starline 1.0.0", "starline 1.2.0")
+        for label in (
+            "lighthouse 1.0.0",
+            "lighthouse 1.2.0",
+            "starline 1.0.0",
+            "starline 1.2.0",
+        )
     )

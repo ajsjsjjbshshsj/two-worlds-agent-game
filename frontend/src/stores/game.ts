@@ -479,7 +479,8 @@ export const useGameStore = defineStore('game', () => {
   }
   function submitTalk(question: string) {
     const trimmed = question.trim()
-    if (snapshot.value?.personal.npc?.can_talk && trimmed && trimmed.length <= 1000)
+    const action = snapshot.value?.available_actions.find((entry) => entry.kind === 'talk')
+    if (action && trimmed && validArgs(action.parameters, { question: trimmed }))
       return submitAction('talk', { question: trimmed }, 'talk')
   }
   async function submitAction(
